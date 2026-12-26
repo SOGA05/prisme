@@ -4,6 +4,8 @@
 
 # Prisme
 
+**Français** | [English](README.en.md)
+
 **Tout ton RGB, dans un logiciel qui ne consomme presque rien.**
 
 Windows 10 et 11, écrit en Rust, libre et gratuit. Sans compte, sans pub, sans télémétrie.
@@ -13,8 +15,6 @@ Windows 10 et 11, écrit en Rust, libre et gratuit. Sans compte, sans pub, sans 
 </div>
 
 > **Version bêta.** Ça marche sur mon PC, il reste à voir sur le tien. Un souci ? [Ouvre un ticket](../../issues) avec ton matériel et ce qui s'est passé.
->
-> *Beta. The app is available in English, Spanish, German and Portuguese: it follows your Windows language.*
 
 ## Ce que ça consomme
 

@@ -1,0 +1,108 @@
+<div align="center">
+
+<img src="assets/logo.png" width="96" alt="">
+
+# Prisme
+
+[Français](README.md) | **English**
+
+**All your RGB, in an app that uses almost nothing.**
+
+Windows 10 and 11, written in Rust, free and open source. No account, no ads, no telemetry.
+
+![The Prisme window](docs/interface-en.png)
+
+</div>
+
+> **Beta version.** It works on my PC, now let's see about yours. Something wrong? [Open an issue](../../issues) with your hardware and what happened.
+
+## What it costs
+
+The engine is the only program that stays open. The interface closes completely when you don't need it. A second small program runs only if you turn on a screen.
+
+| Active profile | Processor | Private memory |
+|---|---|---|
+| Solid color | 0.000% | 2.2 MB |
+| Animated rainbow, 30 frames/s | 0.03% | 2.3 MB |
+
+Measured over 20 seconds, interface closed, on a Ryzen 7 5700X with one keyboard and one motherboard. The percentage covers the whole processor, as in Task Manager. Memory can reach about ten MB depending on the effects you use.
+
+You don't have to take my word for it: Prisme shows its own cost live, at the bottom left.
+
+## What it does
+
+- **22 effects** to stack in layers, with 8 blending modes: waves, fire, aurora, rain, audio spectrum, screen ambience, key ripples...
+- **Everything is adjustable**: palettes, speed, scale, angle, center, lit zones.
+- **Reacts** to sound, screen, keys, processor, graphics card and its temperature.
+- **Scripts** to create your own effects in a few lines.
+- **A stage** where you place each device as on your desk: effects flow across your whole setup.
+- **A profile per game or app**, turned on automatically.
+- **Animated previews**: you see every effect in motion before choosing it, and Ctrl+Z undoes everything.
+- **Screens**: liquid cooler with a screen, small USB screen or second monitor, with your pictures, your videos, the time and PC readings.
+- **Five languages**: English, French, Spanish, German and Portuguese.
+- **Sharing**: a profile can be copied and pasted as text.
+
+![The gallery shows every effect in motion](docs/effets-en.png)
+
+## Install
+
+Download the installer (`Prisme-...-installateur.exe`) from [Releases](../../releases), or the portable archive. No administrator rights needed. Prisme follows your Windows language; you can change it in Settings, Display.
+
+> Windows may show "Windows protected your PC", because the files are not signed (a certificate costs money). Make sure your file comes from here, compare its hash with `SHA256SUMS.txt`, then click "More info" and "Run anyway". You can also build it yourself: `cargo build --release --bins`.
+
+## Hardware
+
+| Device | How | Tested on real hardware |
+|---|---|---|
+| Wooting 80HE | Direct, key by key | Yes |
+| Gigabyte motherboards with the ITE 5702 controller | Direct: D_LED1, D_LED2, LED_C1, LED_C2, LED_CPU | Yes, B550M AORUS ELITE |
+| Everything [OpenRGB](https://openrgb.org) handles: graphics cards, memory, fans, mice, other keyboards | Through OpenRGB, which must stay open | Only with OpenRGB 1.1 and its simulated devices |
+
+### Screens
+
+| Screen | Tested on real hardware |
+|---|---|
+| TRYX PANORAMA 240 | Yes: connection and display. Same protocol as [TRYX-Control](https://github.com/SOGA05/TRYX-Control), which it is based on |
+| Thermalright, Lian Li and Corsair liquid coolers with a screen, Lian Li fans with a screen, Turing and compatible small USB screens | Not yet with Prisme. Drivers taken from [Cryo](https://github.com/finshgame3d-ship-it/cryo) |
+| Any second monitor Windows recognizes | Not yet |
+| NZXT Kraken | Recognized, but not controlled |
+
+Videos, and anything sent to a TRYX screen, need [ffmpeg](https://ffmpeg.org). Pictures and GIFs work without it on other screens. Close the brand's software before turning on a screen.
+
+### OpenRGB
+
+Open OpenRGB, click "Start Server" in the "SDK Server" tab, then turn on "OpenRGB devices" on Prisme's Devices page. OpenRGB uses its own resources, on top of Prisme's.
+
+Prisme is young. If your hardware works, or doesn't, [say so](../../issues): that is how this table grows.
+
+**One program at a time.** If GIGABYTE Control Center, Wootility or SignalRGB controls the same LEDs, the colors will fight.
+
+**A Wooting keyboard stays dark?** Unplug it and plug it back in.
+
+## Write an effect
+
+The last line gives the color, computed for each LED:
+
+    d = length(x - cx, y - cy);
+    wave = 0.5 + 0.5 * sin(d * 20 - t * 4);
+    hsv(d + t * 0.1, 1, wave)
+
+`x` and `y` are the LED's position, `t` the time, `bass` the bass level, `key` the key presses. The full list is in the interface: "Script" layer, "Language help".
+
+## Privacy and security
+
+- No Internet access. The only possible connection goes to OpenRGB, on your own PC, if you turn it on.
+- Sound, screen and keyboard are only read if the active profile uses them.
+- Typing effects use the position of keys, kept in memory for 4 seconds and never saved.
+- LED drivers write nothing to your devices' permanent memory. A TRYX screen stores your media in its own memory, because that is how it works: Prisme deletes nothing there and never touches the firmware.
+- No kernel driver, no administrator rights.
+
+## Contributing
+
+Bugs, ideas, profiles and new devices are all welcome, in English too. The guide is in French: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License and thanks
+
+[GPL-3.0 or later](LICENSE). The libraries used are listed in [LICENCES-TIERCES.txt](LICENCES-TIERCES.txt).
+
+Thanks to [OpenRGB](https://openrgb.org) (GPL-2.0 or later) and the [Wooting SDK](https://github.com/WootingKb/wooting-rgb-sdk) (MPL-2.0), whose code helped understand the protocols. The screen drivers come from [Cryo](https://github.com/finshgame3d-ship-it/cryo) (GPL-3.0 or later), and the TRYX screen field numbers from [Tryx-Linux-GUI](https://github.com/DXVSI/Tryx-Linux-GUI) (MIT). Prisme is not affiliated with them, with Gigabyte, or with the screen makers.
