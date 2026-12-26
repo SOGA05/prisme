@@ -1,5 +1,10 @@
 # Historique
 
+## 0.3.3
+
+- Quand aucun appareil n'est reconnu, Prisme explique quoi faire : les cartes mères MSI, ASUS ou ASRock, les cartes graphiques, les souris et le reste passent par OpenRGB.
+- Un message prévient si OpenRGB est connecté mais n'annonce aucune LED.
+
 ## 0.3.2
 
 - Prisme parle français, anglais, espagnol, allemand et portugais : fenêtre, menu près de l'horloge, messages et installateur. Une nouvelle installation suit la langue de Windows ; le choix se change dans Réglages, Affichage.

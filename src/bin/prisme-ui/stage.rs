@@ -105,8 +105,11 @@ impl App {
         if self.leds.is_empty() {
             let c = full.center();
             p.text(c - vec2(0.0, 30.0), Align2::CENTER_CENTER, tr("Aucun appareil à éclairer"), bold(20.0), TEXT);
-            p.text(c - vec2(0.0, 2.0), Align2::CENTER_CENTER, tr("Choisis-en un dans l'onglet Appareils, ou connecte OpenRGB."), font(14.0), DIM);
-            if !edit && ui.put(Rect::from_center_size(c + vec2(0.0, 36.0), vec2(170.0, 30.0)), Button::new(tr("Voir les appareils"))).clicked() {
+            // deux lignes au besoin : la fenêtre peut être étroite
+            let mut job = text::LayoutJob::simple(tr("La plupart des appareils passent par OpenRGB, un logiciel gratuit à ouvrir à côté de Prisme.").into(), font(14.0), DIM, (full.width() - 40.0).min(420.0));
+            job.halign = Align::Center;
+            p.galley(c - vec2(0.0, 14.0), p.layout_job(job), DIM);
+            if !edit && ui.put(Rect::from_center_size(c + vec2(0.0, 48.0), vec2(170.0, 30.0)), Button::new(tr("Voir les appareils"))).clicked() {
                 self.tab = Tab::Devices;
             }
         }

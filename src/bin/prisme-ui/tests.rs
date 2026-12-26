@@ -548,6 +548,13 @@ fn captures() {
         s.spawn(|| shot("petit", "", vec2(1020.0, 660.0), false, &|a| a.tab = Tab::Layer));
         s.spawn(|| shot("galerie", "", std, false, &|a| (a.tab, a.pick) = (Tab::Layer, Some(Pick::Add))));
         s.spawn(|| shot("aucun", "", std, false, &|a| a.screens.found.clear()));
+        s.spawn(|| shot("sans-appareil", "", vec2(1020.0, 660.0), false, &|a| {
+            a.tab = Tab::Devices;
+            a.found = (false, false);
+            a.cfg.zones.values_mut().for_each(|z| z.enabled = false);
+            a.cfg.openrgb = true;
+            a.leds.clear();
+        }));
         s.spawn(|| shot("lcd", LCD, std, true, &|a| { a.cfg.screens.insert(LCD.into(), layout(0, Back::Gradient)); }));
         s.spawn(|| shot("large", "win-1", vec2(1020.0, 660.0), true, &|a| { a.cfg.screens.insert("win-1".into(), layout(1, Back::Lights)); }));
         s.spawn(|| shot("nzxt", "usb-1e71-300c", std, false, &|_| {}));

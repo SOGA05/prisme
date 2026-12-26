@@ -521,9 +521,10 @@ impl App {
         card(ui, |ui| {
             toggle_with(ui, &mut self.cfg.openrgb, "Appareils d'OpenRGB", bold(15.0));
             let (t, c) = match (self.cfg.openrgb, online) {
-                (false, _) => ("Pour la carte graphique, la mémoire, les ventilateurs, les souris et les autres claviers. OpenRGB est gratuit et doit rester ouvert à côté de Prisme.", DIM),
+                (false, _) => ("Pour les autres cartes mères (MSI, ASUS, ASRock...), la carte graphique, la mémoire, les ventilateurs, les souris et les autres claviers. OpenRGB est gratuit et doit rester ouvert à côté de Prisme.", DIM),
+                (true, true) if !self.cfg.zones.values().any(|z| z.ext.is_some()) => ("Connecté, mais OpenRGB n'annonce aucune LED. Vérifie que ton matériel y apparaît, et donne un nombre de LED à ses prises ARGB.", WARN),
                 (true, true) => ("Connecté. Choisis ce que tu veux éclairer ci-dessus.", DIM),
-                (true, false) => ("OpenRGB ne répond pas. Ouvre-le, puis clique sur « Start Server » dans son onglet « SDK Server ».", WARN),
+                (true, false) => ("Carte mère MSI, ASUS ou ASRock, carte graphique, souris... : il te faut OpenRGB, un logiciel gratuit. Installe-le, ouvre-le, puis clique sur « Start Server » dans son onglet « SDK Server ».", WARN),
             };
             ui.label(RichText::new(tr(t)).color(c).size(13.0));
             if !online && ui.button(tr("Site d'OpenRGB")).clicked() {

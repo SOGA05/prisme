@@ -56,7 +56,7 @@ Télécharge l'installateur dans [Releases](../../releases), ou l'archive portab
 |---|---|---|
 | Wooting 80HE | Direct, touche par touche | Oui |
 | Cartes mères Gigabyte à contrôleur ITE 5702 | Direct : D_LED1, D_LED2, LED_C1, LED_C2, LED_CPU | Oui, B550M AORUS ELITE |
-| Tout ce que gère [OpenRGB](https://openrgb.org) : cartes graphiques, mémoire, ventilateurs, souris, autres claviers | Par OpenRGB, qui doit rester ouvert | Avec OpenRGB 1.1 et ses appareils simulés seulement |
+| Tout ce que gère [OpenRGB](https://openrgb.org) : autres cartes mères (MSI, ASUS, ASRock...), cartes graphiques, mémoire, ventilateurs, souris, autres claviers | Par OpenRGB, qui doit rester ouvert | Avec OpenRGB 1.1 et ses appareils simulés seulement |
 
 ### Écrans
 

@@ -56,7 +56,7 @@ Download the installer (`Prisme-...-installateur.exe`) from [Releases](../../rel
 |---|---|---|
 | Wooting 80HE | Direct, key by key | Yes |
 | Gigabyte motherboards with the ITE 5702 controller | Direct: D_LED1, D_LED2, LED_C1, LED_C2, LED_CPU | Yes, B550M AORUS ELITE |
-| Everything [OpenRGB](https://openrgb.org) handles: graphics cards, memory, fans, mice, other keyboards | Through OpenRGB, which must stay open | Only with OpenRGB 1.1 and its simulated devices |
+| Everything [OpenRGB](https://openrgb.org) handles: other motherboards (MSI, ASUS, ASRock...), graphics cards, memory, fans, mice, other keyboards | Through OpenRGB, which must stay open | Only with OpenRGB 1.1 and its simulated devices |
 
 ### Screens
 
