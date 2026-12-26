@@ -1,0 +1,28 @@
+[package]
+name = "cryo-core"
+description = "Protocoles des écrans de watercooling, de ventilateur et de boîtier (repris de Cryo)"
+version = "0.3.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/finshgame3d-ship-it/cryo"
+publish = false
+
+[dependencies]
+thiserror = "2"
+jpeg-encoder = "0.7"
+des = "0.8"
+log = "0.4"
+rusb = { version = "0.9", features = ["vendored"] }
+serialport = { version = "4", default-features = false }
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_Security",
+] }
+
+# Code repris : son style est gardé pour rester comparable à l'original.
+[lints.clippy]
+manual_is_multiple_of = "allow"
+chunks_exact_to_as_chunks = "allow"
+type_complexity = "allow"
+manual_div_ceil = "allow"

@@ -1,0 +1,57 @@
+[workspace]
+members = ["crates/cryo-core"]
+
+[package]
+name = "prisme"
+version = "0.3.2"
+edition = "2021"
+description = "Éclairage RGB pour Windows : natif, léger et entièrement personnalisable"
+license = "GPL-3.0-or-later"
+readme = "README.md"
+keywords = ["rgb", "led", "keyboard", "openrgb", "windows"]
+default-run = "prisme"
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# écrans : pilotes, texte et images
+cryo-core = { path = "crates/cryo-core" }
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation", "Win32_Globalization", "Win32_Devices_HumanInterfaceDevice", "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading", "Win32_System_Memory", "Win32_Security",
+  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_LibraryLoader",
+  "Win32_System_RemoteDesktop", "Win32_System_ProcessStatus", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Accessibility", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media_Audio", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Shell_Common",
+] }
+
+[lints.clippy]
+# `chunks_exact` reste plus lisible pour décrire des trames
+chunks_exact_to_as_chunks = "allow"
+
+[lib]
+name = "prisme"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# itérations rapides : cargo build --profile rapide
+[profile.rapide]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+opt-level = 2
+
+[build-dependencies]
+winresource = "0.1.34"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", default-features = false }

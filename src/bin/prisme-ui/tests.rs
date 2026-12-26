@@ -1,0 +1,674 @@
+//! Tests de l'interface complète, sans fenêtre, sans moteur et sans toucher à la configuration.
+use super::*;
+use prisme::screens::canvas::bounds;
+use prisme::screens::{layouts, Back, Found, Info, Link as ScreenLink, Look, Panel, Phase, Screen, State, Stored, PANEL_INFOS, PANEL_MAX};
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+type H = Harness<'static, App>;
+
+fn open_with(size: Vec2, edit: impl FnOnce(&mut App)) -> H {
+    build(size, false, edit)
+}
+/// `any_text` : accepte les caractères qu'aucune police ne sait dessiner.
+fn build(size: Vec2, any_text: bool, edit: impl FnOnce(&mut App)) -> H {
+    build_kept(size, any_text, Default::default(), edit)
+}
+fn build_kept(size: Vec2, any_text: bool, kept: shots::Textures, edit: impl FnOnce(&mut App)) -> H {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let name = format!("PrismeTest{}x{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed));
+    let mut app = App::new(Ipc::named(&name).unwrap(), Board::named(&name).unwrap(), false);
+    app.cfg.lang = Lang::Fr;
+    edit(&mut app);
+    let mut b = Harness::builder().with_size(size).with_step_dt(1.0 / 30.0).with_context_setup(theme::install).renderer(shots::Keep(kept));
+    // un Windows réduit (serveur de test) peut ne pas avoir la police d'icônes
+    let icons = ["SegoeIcons.ttf", "segmdl2.ttf"].iter().any(|f| std::path::Path::new("C:/Windows/Fonts").join(f).exists());
+    if any_text || !icons {
+        b = b.allow_missing_glyphs();
+    }
+    let mut h = b.build_ui_state(
+        |ui, app: &mut App| {
+            // jouer le rôle du moteur : une image arc-en-ciel et un état « tout est branché »
+            let t = ui.input(|i| i.time) as f32;
+            let frame: Vec<Rgb> = app.leds.iter().map(|l| expr::hsv(l.x + t * 0.2, 0.9, 1.0).map(|v| (v * 255.0) as u8)).collect();
+            app.ipc.put_status(Status { kb: 1, mobo: 1, fps: 30.0, cpu: 0.0003, mem: 2_400_000, ..Default::default() }, &frame);
+            app.draw(ui);
+        },
+        app,
+    );
+    h.run_steps(8);
+    h
+}
+fn open() -> H {
+    open_with(vec2(1280.0, 820.0), |_| {})
+}
+fn click(h: &mut H, label: &str) {
+    h.get_by_label(label).click();
+    h.run_steps(12);
+}
+fn names(h: &H) -> Vec<String> {
+    h.state().cfg.profiles.iter().map(|p| p.name.clone()).collect()
+}
+fn layers(h: &H) -> Vec<Effect> {
+    let a = h.state();
+    a.cfg.profiles[a.cur()].layers.iter().map(|l| l.effect).collect()
+}
+fn drag(h: &mut H, from: Pos2, to: Pos2) {
+    h.hover_at(from);
+    h.run_steps(2);
+    h.drag_at(from);
+    h.run_steps(2);
+    for k in 1..=8 {
+        h.hover_at(from + (to - from) * (k as f32 / 8.0));
+        h.run_steps(2);
+    }
+    h.drop_at(to);
+    h.run_steps(20);
+}
+fn check(h: &H) {
+    let a = h.state();
+    let c = &a.cfg;
+    assert!(c.profiles.iter().any(|p| p.name == c.active), "profil actif inexistant");
+    let mut n = names(h);
+    n.sort();
+    n.dedup();
+    assert_eq!(n.len(), c.profiles.len(), "deux profils du même nom");
+    let mut again = c.clone();
+    again.normalize();
+    assert!(again == *c, "configuration hors limites");
+    let l = c.profiles[a.cur()].layers.len();
+    assert!(a.sel == 0 || a.sel < l, "calque {} choisi sur {l}", a.sel);
+    let mut ids = a.ids.clone();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), a.ids.len(), "identités de calques en double");
+}
+
+#[test]
+fn etat_affiche() {
+    let mut h = open();
+    click(&mut h, "Réglages");
+    h.get_by_label("Wooting 80HE connecté");
+    h.get_by_label("Carte mère connecté");
+    h.get_by_label("Coût du moteur 0,03 %, 2,3 Mo");
+    assert!(h.query_by_label("OpenRGB connecté").is_none(), "OpenRGB désactivé ne doit pas apparaître");
+}
+
+#[test]
+fn changer_de_profil_puis_annuler_et_retablir() {
+    let mut h = open();
+    let first = h.state().cfg.active.clone();
+    click(&mut h, "Braise");
+    assert_eq!(h.state().cfg.active, "Braise");
+    let (_, sent) = h.state().ipc.get_config().unwrap();
+    assert_eq!(sent.active, "Braise", "le moteur doit recevoir le changement");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(4);
+    assert_eq!(h.state().cfg.active, first);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Y);
+    h.run_steps(4);
+    assert_eq!(h.state().cfg.active, "Braise");
+    click(&mut h, "Annuler (Ctrl+Z)");
+    assert_eq!(h.state().cfg.active, first);
+    check(&h);
+}
+
+#[test]
+fn renommer_suit_les_regles_et_evite_les_doublons() {
+    let mut h = open_with(vec2(1280.0, 820.0), |a| a.cfg.rules.push(Rule { exe: "jeu.exe".into(), profile: "Braise".into() }));
+    click(&mut h, "Braise");
+    h.get_by_label("Braise").focus();
+    h.run_steps(2);
+    h.key_press(Key::F2);
+    h.run_steps(4);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run_steps(2);
+    h.get_by_label("Nom du profil").type_text("Aurore");
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    h.run_steps(6);
+    assert_eq!(h.state().cfg.active, "Aurore 2");
+    assert_eq!(h.state().cfg.rules[0].profile, "Aurore 2");
+    check(&h);
+}
+
+#[test]
+fn supprimer_un_profil_puis_revenir() {
+    let mut h = open();
+    let before = names(&h);
+    h.get_by_label("Braise").click_secondary();
+    h.run_steps(6);
+    click(&mut h, "Supprimer");
+    assert_eq!(names(&h).len(), before.len() - 1);
+    click(&mut h, "Annuler la suppression");
+    assert_eq!(names(&h), before);
+    check(&h);
+}
+
+#[test]
+fn la_galerie_propose_chaque_effet_une_fois() {
+    let mut all: Vec<_> = panels::FAMILIES.iter().flat_map(|f| f.1.iter().map(|e| e.label())).collect();
+    let mut want: Vec<_> = Effect::ALL.iter().map(|e| e.label()).collect();
+    all.sort();
+    want.sort();
+    assert_eq!(all, want);
+}
+
+#[test]
+fn ajouter_et_changer_un_effet() {
+    let mut h = open();
+    let n = layers(&h).len();
+    click(&mut h, "Ajouter un effet");
+    click(&mut h, Effect::Plasma.label());
+    assert_eq!(layers(&h).len(), n + 1);
+    assert_eq!(*layers(&h).last().unwrap(), Effect::Plasma);
+    assert_eq!(h.state().sel, n);
+    assert!(h.state().pick.is_none());
+    click(&mut h, "Changer d'effet");
+    click(&mut h, Effect::Wave.label());
+    assert_eq!(*layers(&h).last().unwrap(), Effect::Wave);
+    click(&mut h, "Changer d'effet");
+    h.key_press(Key::Escape);
+    h.run_steps(6);
+    assert!(h.state().pick.is_none(), "Échap ferme la galerie");
+    check(&h);
+}
+
+#[test]
+fn nouveaux_profils() {
+    let mut h = open();
+    let n = names(&h).len();
+    click(&mut h, "Nouveau profil");
+    click(&mut h, "Profil vide");
+    assert_eq!(h.state().cfg.active, "Mon profil");
+    assert!(layers(&h).is_empty());
+    h.get_by_label("Ce profil est vide : tes LED restent éteintes. Ajoute un effet pour commencer.");
+    click(&mut h, "Nouveau profil");
+    click(&mut h, "Copie du profil actif");
+    assert_eq!(names(&h).len(), n + 2);
+    check(&h);
+}
+
+#[test]
+fn importer_un_profil() {
+    let mut h = open();
+    let json = serde_json::to_string(&presets()[2]).unwrap();
+    h.state_mut().import = Some((r#"{"name": 3}"#.into(), String::new()));
+    h.run_steps(6);
+    click(&mut h, "Ajouter ce profil");
+    h.get_by_label_contains("n'est pas un profil valide");
+    h.state_mut().import = Some((json, String::new()));
+    h.run_steps(3);
+    click(&mut h, "Ajouter ce profil");
+    assert_eq!(h.state().cfg.active, format!("{} 2", presets()[2].name));
+    check(&h);
+}
+
+fn three_layers() -> H {
+    open_with(vec2(1280.0, 820.0), |a| {
+        let i = a.cur();
+        a.cfg.profiles[i].layers = [Effect::Solid, Effect::Wave, Effect::Fire].map(Layer::new).to_vec();
+    })
+}
+
+#[test]
+fn deplacer_un_calque_a_la_souris() {
+    let mut h = three_layers();
+    // affichés de haut en bas : Feu, Vague, Uni
+    let title = |e: Effect| format!("Calque {}", e.label());
+    let a = h.get_by_label(&title(Effect::Fire)).rect();
+    let b = h.get_by_label(&title(Effect::Solid)).rect();
+    drag(&mut h, a.left_center() + vec2(200.0, 0.0), b.left_center() + vec2(200.0, 4.0));
+    assert_eq!(layers(&h), [Effect::Fire, Effect::Solid, Effect::Wave]);
+    assert_eq!(h.state().sel, 0, "le calque déplacé reste sélectionné");
+    assert!(h.state().lift.is_none());
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(4);
+    assert_eq!(layers(&h), [Effect::Solid, Effect::Wave, Effect::Fire], "un déplacement s'annule d'un coup");
+    check(&h);
+}
+
+#[test]
+fn calques_au_clavier() {
+    let mut h = three_layers();
+    let wave = format!("Calque {}", Effect::Wave.label());
+    h.get_by_label(&wave).focus();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    h.run_steps(6);
+    assert_eq!(layers(&h), [Effect::Solid, Effect::Fire, Effect::Wave]);
+    h.key_press(Key::Delete);
+    h.run_steps(6);
+    assert_eq!(layers(&h), [Effect::Solid, Effect::Fire]);
+    check(&h);
+}
+
+#[test]
+fn une_reglette_compte_pour_une_seule_annulation() {
+    let mut h = open_with(vec2(1280.0, 1600.0), |_| {});
+    click(&mut h, "Plus de réglages");
+    let steps = h.state().undo.len();
+    let r = h.get_by_role_and_label(accesskit::Role::Slider, "Opacité").rect();
+    drag(&mut h, r.right_center() - vec2(8.0, 0.0), r.right_center() - vec2(140.0, 0.0));
+    let a = h.state();
+    let o = a.cfg.profiles[a.cur()].layers[0].opacity;
+    assert!((0.1..0.7).contains(&o), "opacité {o}");
+    assert_eq!(a.undo.len(), steps + 1);
+}
+
+#[test]
+fn placer_un_appareil() {
+    let mut h = open();
+    click(&mut h, "Appareils");
+    let z = h.state().cfg.zones["kb"].clone();
+    let (o, s) = (h.state().scene.min, h.state().scene.width());
+    let c = o + vec2(z.x + z.w / 2.0, z.y + z.h / 2.0) * s;
+    drag(&mut h, c, c + vec2(40.0, -20.0));
+    let n = &h.state().cfg.zones["kb"];
+    assert!((n.x - z.x - 40.0 / s).abs() < 0.02 && (n.y - z.y + 20.0 / s).abs() < 0.02, "{:?} -> {:?}", (z.x, z.y), (n.x, n.y));
+    check(&h);
+}
+
+#[test]
+fn eteindre_toutes_les_zones_ne_rallume_pas_tout() {
+    let mut h = open_with(vec2(1280.0, 2400.0), |_| {});
+    click(&mut h, "Plus de réglages");
+    for n in ["Wooting 80HE", "Bande D_LED1", "Bande D_LED2", "Connecteur LED_C1", "Connecteur LED_C2", "Ventirad LED_CPU"] {
+        click(&mut h, n);
+    }
+    let a = h.state();
+    let l = &a.cfg.profiles[a.cur()].layers[0];
+    assert!(!l.enabled && l.zones.len() == 1, "{} {:?}", l.enabled, l.zones);
+    check(&h);
+}
+
+#[test]
+fn sans_appareil_la_scene_guide_l_utilisateur() {
+    let mut h = open_with(vec2(1280.0, 820.0), |a| {
+        a.cfg.zones.values_mut().for_each(|z| z.enabled = false);
+        a.leds = layout::build(&a.cfg);
+    });
+    click(&mut h, "Voir les appareils");
+    assert!(h.state().tab == Tab::Devices);
+}
+
+#[test]
+fn chaque_effet_dans_chaque_onglet_et_chaque_taille() {
+    for size in [vec2(1020.0, 660.0), vec2(1280.0, 820.0), vec2(2560.0, 1440.0)] {
+        let mut h = open_with(size, |_| {});
+        for &e in Effect::ALL {
+            let a = h.state_mut();
+            let i = a.cur();
+            a.cfg.profiles[i].layers = vec![Layer::new(e)];
+            a.sel = 0;
+            h.run_steps(2);
+        }
+        for t in [Tab::Devices, Tab::Screens, Tab::Settings] {
+            h.state_mut().tab = t;
+            h.run_steps(4);
+        }
+        check(&h);
+    }
+}
+
+// ---------------------------------------------------------------- Écrans
+
+fn three_screens() -> Vec<Found> {
+    let f = |id: &str, name: &str, link, size, supported| Found { id: id.into(), name: name.into(), what: "Écran", link, size, tested: false, supported };
+    vec![
+        f("tryx", "TRYX PANORAMA", ScreenLink::Tryx, (2240, 1080), true),
+        f("usb-0416-5302", "Thermalright 480", ScreenLink::Usb { vid: 0x0416, pid: 0x5302 }, (480, 480), true),
+        f("win-1", "Petit écran", ScreenLink::Monitor { x: 1920, y: 0, w: 1920, h: 480 }, (1920, 480), true),
+        f("usb-1e71-300c", "NZXT Kraken", ScreenLink::Usb { vid: 0x1e71, pid: 0x300c }, (640, 640), false),
+    ]
+}
+fn on_screen(id: &str) -> H {
+    let mut h = open_with(vec2(1280.0, 820.0), |a| {
+        a.screens.found = three_screens();
+        a.screens.id = id.into();
+    });
+    click(&mut h, "Écrans");
+    h
+}
+const LCD: &str = "usb-0416-5302";
+
+#[test]
+fn sans_ecran_l_onglet_explique() {
+    let mut h = open();
+    click(&mut h, "Écrans");
+    h.get_by_label("Écrans pris en charge");
+    assert!(h.state().cfg.screens.is_empty());
+}
+
+#[test]
+fn regarder_un_ecran_ne_change_rien() {
+    let mut h = on_screen("tryx");
+    for f in three_screens() {
+        h.get_by_role_and_label(accesskit::Role::Tab, &f.name).click();
+        h.run_steps(12);
+        assert_eq!(h.state().screens.id, f.id);
+    }
+    assert!(h.state().cfg.screens.is_empty(), "un écran jamais réglé ne doit rien écrire");
+    // le modèle non pilotable n'a pas d'interrupteur
+    assert!(h.query_by_label("Piloter cet écran").is_none());
+}
+
+#[test]
+fn activer_et_composer_un_ecran() {
+    let mut h = on_screen(LCD);
+    click(&mut h, "Piloter cet écran");
+    assert!(h.state().cfg.screens[LCD].on);
+    for (name, widgets) in layouts() {
+        h.get_all_by_label(name).next().unwrap().click();
+        h.run_steps(12);
+        assert_eq!(h.state().cfg.screens[LCD].widgets, widgets, "{name}");
+    }
+    let n = h.state().cfg.screens[LCD].widgets.len();
+    click(&mut h, "Ajouter");
+    click(&mut h, Info::Ram.label());
+    let w = &h.state().cfg.screens[LCD].widgets;
+    assert_eq!((w.len(), w.last().unwrap().info, h.state().screens.item), (n + 1, Info::Ram, n));
+    check(&h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(12);
+    assert_eq!(h.state().cfg.screens[LCD].widgets.len(), n, "annuler rend l'état d'avant");
+}
+
+#[test]
+fn glisser_et_agrandir_un_element() {
+    let mut h = on_screen(LCD);
+    h.state_mut().cfg.screens.insert(LCD.into(), Screen {
+        widgets: vec![prisme::screens::Widget { info: Info::Cpu, look: Look::Ring, x: 0.5, y: 0.5, size: 0.3, ..Default::default() }],
+        ..Default::default()
+    });
+    h.run_steps(4);
+    let r = h.state().screens.at;
+    let get = |h: &H| h.state().cfg.screens[LCD].widgets[0].clone();
+    drag(&mut h, r.center(), r.center() + vec2(-0.25, 0.2) * r.size());
+    let w = get(&h);
+    assert!((w.x - 0.25).abs() < 0.04 && (w.y - 0.7).abs() < 0.04, "{w:?}");
+    // retour près du milieu : aimanté
+    drag(&mut h, r.min + vec2(0.25, 0.7) * r.size(), r.center() + vec2(3.0, 3.0));
+    let w = get(&h);
+    assert_eq!((w.x, w.y), (0.5, 0.5));
+    let b = bounds(&w, 480, 480, 3);
+    let corner = r.min + vec2(b[2], b[3]) * (r.width() / 480.0);
+    drag(&mut h, corner, corner + vec2(40.0, 40.0));
+    assert!(get(&h).size > 0.35, "{:?}", get(&h));
+    assert_eq!((get(&h).x, get(&h).y), (0.5, 0.5), "agrandir ne déplace pas");
+}
+
+#[test]
+fn ecran_tryx() {
+    let mut h = on_screen("tryx");
+    let name = "2026-12-25_23-01-20-048.png.h264_2240x1080";
+    let put = |h: &mut H| {
+        let s = State { stored: vec![Stored { name: name.into(), size: 2_500_000, preset: false }], light: Some(70), power: Some(true), ..State::new(Phase::On, "Connecté") };
+        h.state().screens.board.put(&[("tryx".to_string(), s)].into());
+        std::thread::sleep(Duration::from_millis(220));
+        h.run_steps(12);
+    };
+    put(&mut h);
+    click(&mut h, "Piloter cet écran");
+    put(&mut h);
+    h.get_by_label("Connecté");
+    // activer seulement : l'écran garde ses propres réglages
+    assert_eq!(h.state().cfg.screens["tryx"].panel, Panel::default());
+    click(&mut h, "Image du 25/12 à 23:01");
+    assert_eq!(h.state().cfg.screens["tryx"].panel.stored, name);
+    let mut n = 0;
+    for i in PANEL_INFOS {
+        h.get_by_label(i.label()).click();
+        h.run_steps(12);
+        n += 1;
+        assert_eq!(h.state().cfg.screens["tryx"].panel.infos.len(), n.min(PANEL_MAX));
+    }
+    check(&h);
+}
+
+#[test]
+fn animations_coupees() {
+    let mut h = open_with(vec2(1280.0, 820.0), |a| a.cfg.animations = false);
+    assert_eq!(motion(&h.ctx), 0.0);
+    click(&mut h, "Braise");
+    click(&mut h, "Réglages");
+    click(&mut h, "Animations de cette fenêtre");
+    assert!(motion(&h.ctx) > 0.0);
+}
+
+/// Des milliers de gestes au hasard : rien ne doit planter, se bloquer ni abîmer la configuration.
+fn monkey(seed: u32) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let t = std::thread::spawn(move || {
+        let mut h = build(vec2(1280.0, 820.0), true, |a| {
+            a.screens.found = three_screens();
+            if seed.is_multiple_of(2) {
+                (a.tab, a.screens.id) = (Tab::Screens, "usb-0416-5302".into());
+            }
+        });
+        let mut s = seed;
+        let mut rnd = |n: u32| {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (s >> 8) % n
+        };
+        for k in 0..500 {
+            let p = pos2(rnd(1280) as f32, rnd(820) as f32);
+            match rnd(12) {
+                0..=6 => {
+                    h.hover_at(p);
+                    h.step();
+                    h.drag_at(p);
+                    h.step();
+                    if rnd(3) == 0 {
+                        h.hover_at(pos2(rnd(1280) as f32, rnd(820) as f32));
+                        h.run_steps(2);
+                    }
+                    h.drop_at(p);
+                }
+                7 => {
+                    for pressed in [true, false] {
+                        h.event(Event::PointerButton { pos: p, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+                    }
+                }
+                8 => h.key_press([Key::Tab, Key::Escape, Key::Enter, Key::Delete, Key::F2, Key::Space][rnd(6) as usize]),
+                9 => h.key_press_modifiers(Modifiers::COMMAND, [Key::Z, Key::Y][rnd(2) as usize]),
+                10 => h.event(Event::Text(["a", "é", "9", "#", "😀", "\u{0}"][rnd(6) as usize].into())),
+                _ => h.key_press_modifiers(Modifiers::ALT, [Key::ArrowUp, Key::ArrowDown][rnd(2) as usize]),
+            }
+            h.run_steps(2);
+            if k % 10 == 0 {
+                check(&h);
+            }
+        }
+        check(&h);
+        let _ = tx.send(());
+    });
+    match rx.recv_timeout(Duration::from_secs(90)) {
+        Ok(()) => {}
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!("interface bloquée (graine {seed})"),
+        Err(_) => std::panic::resume_unwind(t.join().unwrap_err()),
+    }
+}
+#[test]
+fn gestes_au_hasard_1() {
+    monkey(1);
+}
+#[test]
+fn gestes_au_hasard_2() {
+    monkey(2026);
+}
+#[test]
+fn gestes_au_hasard_3() {
+    monkey(777);
+}
+#[test]
+fn gestes_au_hasard_4() {
+    monkey(90_210);
+}
+
+/// Captures à regarder : `PRISME_CAPTURES` donne le dossier, `PRISME_CAPTURES_REEL` lit les vrais écrans (lecture seule).
+#[test]
+fn captures() {
+    let Ok(dir) = std::env::var("PRISME_CAPTURES") else { return };
+    let real = std::env::var("PRISME_CAPTURES_REEL").is_ok();
+    let shot = |name: &str, id: &str, size: Vec2, hover: bool, edit: &dyn Fn(&mut App)| {
+        let kept = shots::Textures::default();
+        let mut h = build_kept(size, true, kept.clone(), |a| {
+            if let Some(l) = std::env::var("PRISME_LANGUE").ok().and_then(|l| Lang::ALL.iter().find(|x| format!("{x:?}") == l)) {
+                a.cfg.lang = *l;
+                lang::set(*l);
+                lang::rename_known(&mut a.cfg);
+            }
+            a.screens.found = three_screens();
+            (a.tab, a.screens.id) = (Tab::Screens, id.into());
+            a.screens.live = prisme::screens::Live { cpu: 0.23, ram: 0.41, gpu: Some(0.62), temp: Some(58.0), time: "21:47".into(), date: "samedi 26 décembre".into() };
+            // la lumière est déjà installée
+            a.born = Instant::now().checked_sub(Duration::from_secs(9)).unwrap();
+            edit(a);
+        });
+        if hover {
+            let r = h.state().screens.at;
+            h.hover_at(r.center());
+        }
+        h.run_steps(30);
+        let img = shots::draw(&h.ctx, h.output().shapes.clone(), &kept, h.ctx.pixels_per_point());
+        img.save(std::path::Path::new(&dir).join(format!("{name}.png"))).unwrap();
+    };
+    let std = vec2(1280.0, 820.0);
+    let layout = |n: usize, back| Screen { on: true, back, widgets: layouts()[n].1.clone(), ..Default::default() };
+    std::thread::scope(|s| {
+        for (n, t) in [("effet", Tab::Layer), ("appareils", Tab::Devices), ("reglages", Tab::Settings)] {
+            s.spawn(move || shot(n, "", std, false, &|a| a.tab = t));
+        }
+        s.spawn(|| shot("arc", "", std, false, &|a| {
+            a.tab = Tab::Layer;
+            a.add_profile("Mon profil", presets()[2].layers.clone());
+        }));
+        s.spawn(|| shot("petit", "", vec2(1020.0, 660.0), false, &|a| a.tab = Tab::Layer));
+        s.spawn(|| shot("galerie", "", std, false, &|a| (a.tab, a.pick) = (Tab::Layer, Some(Pick::Add))));
+        s.spawn(|| shot("aucun", "", std, false, &|a| a.screens.found.clear()));
+        s.spawn(|| shot("lcd", LCD, std, true, &|a| { a.cfg.screens.insert(LCD.into(), layout(0, Back::Gradient)); }));
+        s.spawn(|| shot("large", "win-1", vec2(1020.0, 660.0), true, &|a| { a.cfg.screens.insert("win-1".into(), layout(1, Back::Lights)); }));
+        s.spawn(|| shot("nzxt", "usb-1e71-300c", std, false, &|_| {}));
+        s.spawn(|| shot("tryx", "tryx", std, false, &|a| {
+            a.live = real;
+            let mut all: Vec<Stored> = vec![Stored { name: "2026-12-25_23-01-20-048.png.h264_2240x1080".into(), size: 2_500_000, preset: false }];
+            if let (true, Some(d)) = (real, std::env::var_os("LOCALAPPDATA")) {
+                let d = std::path::PathBuf::from(d).join("TryxControl").join("thumbs");
+                all = std::fs::read_dir(d).unwrap().flatten().filter_map(|f| f.file_name().to_str()?.strip_suffix(".jpg").map(String::from)).map(|n| Stored { name: format!("{n}.h264_2240x1080"), size: 2_500_000, preset: false }).collect();
+            }
+            let st = State { playing: all[0].name.clone(), stored: all, light: Some(70), power: Some(true), ..State::new(Phase::On, "Connecté, micrologiciel 2.0.6") };
+            a.screens.board.put(&[("tryx".to_string(), st)].into());
+            a.cfg.screens.insert("tryx".into(), Screen { on: true, panel: Panel { infos: vec![Info::Cpu, Info::GpuTemp, Info::Time], ..Default::default() }, ..Default::default() });
+        }));
+    });
+}
+
+/// Tous les textes peints à l'écran.
+fn painted(h: &H) -> Vec<String> {
+    fn walk(s: &Shape, out: &mut Vec<String>) {
+        match s {
+            Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            Shape::Text(t) => out.push(t.galley.text().to_string()),
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    h.output().shapes.iter().for_each(|s| walk(&s.shape, &mut out));
+    out
+}
+/// Chaque page, dans chaque langue : aucun texte français oublié.
+#[test]
+fn tout_est_traduit() {
+    let effects = [Effect::Fire, Effect::Script, Effect::Paint, Effect::Gauge, Effect::Comet, Effect::Radial];
+    let pages = |lang: Lang| {
+        let view = |edit: &dyn Fn(&mut App)| {
+            let mut h = build(vec2(1500.0, 5000.0), true, |a| {
+                a.cfg.lang = lang;
+                a.cfg.animations = false;
+                lang::set(lang);
+                lang::rename_known(&mut a.cfg);
+                a.screens.found = three_screens();
+                a.cfg.openrgb = true;
+                edit(a);
+            });
+            // déplier tout ce qui est replié
+            for t in ["Plus de réglages", "Aide du langage", "Régler", "Les couleurs sautent ?", "Pris en charge, mais non détecté"] {
+                let n = h.query_all_by_label(tr(t)).count();
+                for k in 0..n {
+                    h.query_all_by_label(tr(t)).nth(k).unwrap().click();
+                    h.run_steps(3);
+                }
+            }
+            painted(&h)
+        };
+        let mut all = vec![];
+        for e in effects {
+            all.extend(view(&|a| {
+                a.add_profile("X1", vec![Layer { signal: Signal::Bass, opacity: 0.5, ..Layer::new(e) }]);
+                if e == Effect::Script {
+                    a.cfg.profiles.last_mut().unwrap().layers[0].script = "sni(x)".into();
+                }
+            }));
+        }
+        all.extend(view(&|a| a.add_profile("X2", vec![])));
+        all.extend(view(&|a| a.tab = Tab::Devices));
+        all.extend(view(&|a| a.tab = Tab::Settings));
+        all.extend(view(&|a| a.pick = Some(Pick::Add)));
+        all.extend(view(&|a| a.pick = Some(Pick::Profile)));
+        all.extend(view(&|a| a.import = Some((String::new(), String::new()))));
+        all.extend(view(&|a| a.cfg.zones.values_mut().for_each(|z| z.enabled = false)));
+        all.extend(view(&|a| {
+            a.tab = Tab::Screens;
+            a.screens.found.clear();
+        }));
+        for (id, on, back) in [(LCD, false, Back::Color), (LCD, true, Back::Lights), ("win-1", false, Back::Media), ("tryx", true, Back::Gradient), ("tryx", false, Back::Gradient), ("usb-1e71-300c", false, Back::Color)] {
+            all.extend(view(&|a| {
+                (a.tab, a.screens.id) = (Tab::Screens, id.into());
+                a.cfg.screens.insert(id.into(), Screen { on, back, ..Default::default() });
+                let stored = vec![Stored { name: "2026-12-25_23-01-20-048.png.h264_2240x1080".into(), size: 2_500_000, preset: false }];
+                a.screens.board.put(&[("tryx".to_string(), State { stored, ..State::new(Phase::On, "Connecté, micrologiciel 2.0.6") })].into());
+            }));
+        }
+        all.sort();
+        all.dedup();
+        all
+    };
+    std::thread::scope(|s| {
+        let runs: Vec<_> = [Lang::Fr, Lang::En, Lang::Es, Lang::De, Lang::Pt].into_iter().map(|l| (l, s.spawn(move || pages(l)))).collect();
+        let runs: Vec<_> = runs.into_iter().map(|(l, r)| (l, r.join().unwrap())).collect();
+        let french = &runs[0].1;
+        assert!(french.len() > 150, "{}", french.len());
+        // un texte identique au français n'est normal que si le tableau le dit, ou si c'est un nom propre
+        let proper = ["Prisme", "Wooting", "OpenRGB", "TRYX", "D_LED", "LED_", "ISO", "ANSI", "X1", "X2", "sni", "http", "Français", " ms", "AZERTY", "NZXT", "Kraken", "Thermalright 480", "Petit écran", "Alt", "Esc", "Mode", "Pause", "Tab", "Win"];
+        let mut bad = vec![];
+        for (l, texts) in &runs[1..] {
+            lang::set(*l);
+            for t in texts.iter().filter(|t| french.contains(t)) {
+                let word = t.chars().filter(|c| c.is_alphabetic()).count() > 2;
+                if word && lang::msg(t) == **t && !lang::known(t) && !proper.iter().any(|p| t.contains(p)) {
+                    bad.push(format!("{l:?} : {t}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    });
+}
+#[test]
+fn changer_de_langue_en_direct() {
+    let mut h = open_with(vec2(1280.0, 820.0), |a| a.tab = Tab::Settings);
+    h.get_by_role_and_label(accesskit::Role::ComboBox, "Langue").click();
+    h.run_steps(6);
+    click(&mut h, "Deutsch");
+    assert_eq!(h.state().cfg.lang, Lang::De);
+    click(&mut h, "Licht");
+    h.get_by_label("Glut");
+    h.get_by_label("Effekt hinzufügen");
+    assert_eq!(h.state().ipc.get_config().unwrap().1.lang, Lang::De, "le moteur doit suivre");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(8);
+    h.get_by_label("Braise");
+    h.get_by_label("Ajouter un effet");
+    check(&h);
+}

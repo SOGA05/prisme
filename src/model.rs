@@ -1,0 +1,626 @@
+//! Modèle de configuration partagé entre le moteur et l'interface.
+use crate::lang::tr;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+pub type Rgb = [u8; 3];
+
+macro_rules! choices {
+    ($(#[$m:meta])* $name:ident { $($var:ident = $label:expr),+ $(,)? }) => {
+        $(#[$m])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum $name { $($var),+ }
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$var),+];
+            pub fn label(self) -> &'static str { $crate::lang::tr(match self { $($name::$var => $label),+ }) }
+        }
+    };
+}
+
+choices!(Lang { Auto = "Automatique", Fr = "Français", En = "English", Es = "Español", De = "Deutsch", Pt = "Português" });
+choices!(Effect {
+    Solid = "Couleur unie", Gradient = "Dégradé", Breathing = "Respiration", Wave = "Vague",
+    Radial = "Cercles", Spiral = "Spirale", Plasma = "Plasma", Aurora = "Aurore", Fire = "Feu",
+    Twinkle = "Étoiles", Rain = "Pluie", Comet = "Comète", Strobe = "Stroboscope",
+    KeyFade = "Touches lumineuses", Ripple = "Ondes de frappe", Heatmap = "Carte de chaleur",
+    Spectrum = "Spectre audio", Pulse = "Pulsation audio", Ambient = "Ambiance écran",
+    Gauge = "Jauge système", Paint = "Peinture par LED", Script = "Script",
+});
+choices!(Blend {
+    Normal = "Normal", Add = "Addition", Screen = "Superposition claire", Multiply = "Multiplication",
+    Lighten = "Plus clair", Subtract = "Soustraction", Overlay = "Incrustation", Mask = "Masque",
+});
+choices!(Signal {
+    None = "Aucun", Volume = "Volume audio", Bass = "Basses", Mid = "Médiums", Treble = "Aigus",
+    Cpu = "Charge CPU", Ram = "Mémoire", Gpu = "Charge GPU", GpuTemp = "Température GPU", Typing = "Vitesse de frappe",
+});
+// comportement d'une LED réglée à la main
+choices!(LedMode { Fixed = "Fixe", Breathe = "Respire", Press = "À la frappe" });
+#[allow(clippy::derivable_impls)] // l'énumération vient d'une macro
+impl Default for LedMode {
+    fn default() -> Self {
+        LedMode::Fixed
+    }
+}
+choices!(Target { Opacity = "Opacité", Speed = "Vitesse", Scale = "Échelle", Shift = "Teinte de la palette" });
+
+impl Signal {
+    pub fn is_audio(self) -> bool {
+        matches!(self, Signal::Volume | Signal::Bass | Signal::Mid | Signal::Treble)
+    }
+    pub fn is_gpu(self) -> bool {
+        matches!(self, Signal::Gpu | Signal::GpuTemp)
+    }
+    pub fn is_system(self) -> bool {
+        matches!(self, Signal::Cpu | Signal::Ram) || self.is_gpu()
+    }
+}
+
+impl Effect {
+    pub fn is_static(self) -> bool {
+        matches!(self, Effect::Solid | Effect::Gradient | Effect::Paint)
+    }
+    pub fn uses_keys(self) -> bool {
+        matches!(self, Effect::KeyFade | Effect::Ripple | Effect::Heatmap)
+    }
+    /// Libellés des deux réglages propres à l'effet (None = sans objet).
+    pub fn params(self) -> [Option<&'static str>; 2] {
+        match self {
+            Effect::Breathing => [Some("Minimum"), None],
+            Effect::Radial => [None, Some("Netteté")],
+            Effect::Spiral => [Some("Bras"), Some("Torsion")],
+            Effect::Fire => [Some("Hauteur"), Some("Turbulence")],
+            Effect::Twinkle => [Some("Densité"), None],
+            Effect::Rain => [Some("Densité"), Some("Traînée")],
+            Effect::Comet => [Some("Longueur"), Some("Aller-retour")],
+            Effect::Strobe => [Some("Durée allumée"), None],
+            Effect::KeyFade => [Some("Durée"), Some("Étendue")],
+            Effect::Ripple => [Some("Durée"), Some("Épaisseur")],
+            Effect::Heatmap => [Some("Mémoire"), None],
+            Effect::Spectrum => [Some("Sensibilité"), Some("Fond")],
+            Effect::Pulse => [Some("Sensibilité"), None],
+            Effect::Ambient => [Some("Saturation"), Some("Lissage")],
+            Effect::Gauge => [None, Some("Fond")],
+            _ => [None, None],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stop {
+    pub pos: f32,
+    pub color: Rgb,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layer {
+    pub name: String,
+    pub enabled: bool,
+    pub effect: Effect,
+    pub blend: Blend,
+    pub opacity: f32,
+    pub speed: f32,
+    pub scale: f32,
+    /// Degrés.
+    pub angle: f32,
+    pub cx: f32,
+    pub cy: f32,
+    pub p1: f32,
+    pub p2: f32,
+    pub palette: Vec<Stop>,
+    /// Vide = toutes les zones.
+    pub zones: Vec<String>,
+    /// Étire l'effet sur chaque zone au lieu du plan global.
+    pub fit: bool,
+    pub signal: Signal,
+    pub target: Target,
+    pub amount: f32,
+    pub script: String,
+    pub paint: BTreeMap<String, Rgb>,
+    /// Comportement des LED peintes ; ne sert qu'aux calques créés par `Profile::compose`.
+    #[serde(skip)]
+    pub mode: LedMode,
+}
+
+impl Default for Layer {
+    fn default() -> Self {
+        Layer {
+            name: String::new(),
+            enabled: true,
+            effect: Effect::Wave,
+            blend: Blend::Normal,
+            opacity: 1.0,
+            speed: 0.3,
+            scale: 1.0,
+            angle: 0.0,
+            cx: 0.5,
+            cy: 0.3,
+            p1: 0.5,
+            p2: 0.5,
+            palette: rainbow(),
+            zones: vec![],
+            fit: false,
+            signal: Signal::None,
+            target: Target::Opacity,
+            amount: 1.0,
+            script: DEFAULT_SCRIPT.into(),
+            paint: BTreeMap::new(),
+            mode: LedMode::Fixed,
+        }
+    }
+}
+
+pub const DEFAULT_SCRIPT: &str = "// x, y : position   t : temps   bass, mid, treble : audio\n\
+d = length(x - cx, y - cy);\n\
+wave = 0.5 + 0.5 * sin(d * 20 - t * 4);\n\
+hsv(d + t * 0.1, 1, wave)";
+
+impl Layer {
+    pub fn new(effect: Effect) -> Self {
+        let mut l = Layer { effect, ..Default::default() };
+        match effect {
+            Effect::KeyFade | Effect::Ripple => {
+                l.blend = Blend::Add;
+                l.palette = stops(&[(0.0, 0xffffff), (1.0, 0x00a2ff)]);
+            }
+            Effect::Fire => {
+                l.palette = stops(&[(0.0, 0x000000), (0.35, 0xc01800), (0.7, 0xff7a00), (1.0, 0xffe08a)]);
+                l.speed = 0.8;
+            }
+            Effect::Aurora => l.palette = stops(&[(0.0, 0x001a2c), (0.4, 0x00c98d), (0.7, 0x00a7e0), (1.0, 0x9be870)]),
+            Effect::Twinkle | Effect::Rain => {
+                l.palette = stops(&[(0.0, 0x4fc3ff), (1.0, 0xffffff)]);
+                l.p1 = 0.35;
+            }
+            Effect::Heatmap | Effect::Gauge | Effect::Spectrum => {
+                l.palette = stops(&[(0.0, 0x00c46a), (0.55, 0xffc400), (1.0, 0xff2a1a)]);
+                if effect == Effect::Gauge {
+                    l.signal = Signal::Cpu;
+                }
+                l.p2 = 0.05;
+            }
+            Effect::Solid | Effect::Breathing | Effect::Strobe => l.palette = stops(&[(0.0, 0xff5a00)]),
+            Effect::Radial => l.p2 = 0.0,
+            Effect::Ambient => l.p1 = 0.6,
+            _ => {}
+        }
+        if effect == Effect::Breathing {
+            l.p1 = 0.05;
+        }
+        l
+    }
+    pub fn title(&self) -> &str {
+        if self.name.is_empty() { self.effect.label() } else { &self.name }
+    }
+}
+
+pub fn stops(v: &[(f32, u32)]) -> Vec<Stop> {
+    v.iter().map(|&(pos, c)| Stop { pos, color: [(c >> 16) as u8, (c >> 8) as u8, c as u8] }).collect()
+}
+pub fn rainbow() -> Vec<Stop> {
+    stops(&[(0.0, 0xff0000), (0.17, 0xffff00), (0.33, 0x00ff00), (0.5, 0x00ffff), (0.67, 0x0000ff), (0.83, 0xff00ff), (1.0, 0xff0000)])
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    pub name: String,
+    pub layers: Vec<Layer>,
+    /// Appareils qui ne suivent pas simplement les calques, par identifiant de zone.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub own: BTreeMap<String, Own>,
+}
+impl Default for Profile {
+    fn default() -> Self {
+        Profile { name: "Nouveau profil".into(), layers: vec![], own: BTreeMap::new() }
+    }
+}
+
+/// Personnalisation d'un appareil dans un profil.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Own {
+    /// Vrai : l'appareil ignore les calques du profil et joue `effect`.
+    pub alone: bool,
+    /// Conservé quand `alone` est coupé, pour retrouver ses réglages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<Layer>,
+    /// LED réglées à la main, par identifiant (« kb:3:5 »).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub leds: BTreeMap<String, OwnLed>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnLed {
+    pub color: Rgb,
+    pub mode: LedMode,
+}
+impl Own {
+    pub fn is_empty(&self) -> bool {
+        !self.alone && self.effect.is_none() && self.leds.is_empty()
+    }
+    /// Effet joué à la place des calques du profil.
+    pub fn solo(&self) -> Option<&Layer> {
+        self.effect.as_ref().filter(|_| self.alone)
+    }
+}
+
+impl Profile {
+    /// Calques à calculer pour ces zones. Les appareils personnalisés deviennent des calques ordinaires :
+    /// le rendu n'a rien de plus à connaître, et un profil sans personnalisation ne coûte rien de plus.
+    pub fn compose(&self, zones: &[&str]) -> Vec<Layer> {
+        let mine: Vec<_> = self.own.iter().filter(|(z, _)| zones.contains(&z.as_str())).collect();
+        let solo = |z: &str| mine.iter().any(|(k, o)| *k == z && o.solo().is_some());
+        let any = zones.iter().any(|z| solo(z));
+        let mut out = vec![];
+        for l in self.layers.iter().filter(|l| l.enabled) {
+            let mut l = l.clone();
+            if any {
+                l.zones = zones.iter().filter(|z| !solo(z) && (l.zones.is_empty() || l.zones.iter().any(|k| k == *z))).map(|z| z.to_string()).collect();
+                if l.zones.is_empty() {
+                    continue; // une liste vide voudrait dire « toutes les zones »
+                }
+            }
+            out.push(l);
+        }
+        for (z, o) in &mine {
+            if let Some(l) = o.solo() {
+                out.push(Layer { enabled: true, zones: vec![z.to_string()], fit: true, blend: Blend::Normal, ..l.clone() });
+            }
+            for &mode in LedMode::ALL {
+                let paint: BTreeMap<_, _> = o.leds.iter().filter(|(_, l)| l.mode == mode).map(|(k, l)| (k.clone(), l.color)).collect();
+                if !paint.is_empty() {
+                    out.push(Layer { zones: vec![z.to_string()], paint, mode, blend: Blend::Normal, ..Layer::new(Effect::Paint) });
+                }
+            }
+        }
+        out
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Rule {
+    pub exe: String,
+    pub profile: String,
+}
+
+/// Placement et étalonnage d'une zone sur le plan (x : 0..1, y : 0..0.6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ZoneCfg {
+    pub enabled: bool,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub reverse: bool,
+    pub leds: u32,
+    pub brightness: f32,
+    pub gamma: f32,
+    pub gain: [f32; 3],
+    /// Description fournie par OpenRGB ; absente pour les zones pilotées directement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ext: Option<Ext>,
+}
+
+/// Zone d'un appareil OpenRGB. Conservée dans la configuration : la scène reste intacte si OpenRGB est fermé.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ext {
+    pub device: String,
+    pub zone: String,
+    /// Index de la première LED de la zone dans l'appareil.
+    pub first: u16,
+    /// Largeur de la matrice, 0 si la zone est linéaire.
+    pub cols: u16,
+    /// Matrice : LED de chaque case, `NO_LED` si la case est vide.
+    pub cells: Vec<u16>,
+    /// Clavier : touche physique de chaque LED (voir `layout::key_named`), `NO_LED` sinon.
+    pub keys: Vec<u16>,
+    /// Zone que Prisme sait déjà piloter directement (« kb » ou « dled1 »), vide sinon.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub twin: String,
+}
+pub const NO_LED: u16 = u16::MAX;
+/// Préfixe des zones OpenRGB.
+pub const EXT: &str = "orgb:";
+pub const MAX_EXT: usize = 48;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Keyboard,
+    Strip,
+    Matrix,
+    Single,
+}
+impl ZoneCfg {
+    pub fn kind(&self, id: &str) -> Kind {
+        match &self.ext {
+            Some(e) if e.cols > 0 => Kind::Matrix,
+            Some(_) if self.leds > 1 => Kind::Strip,
+            Some(_) => Kind::Single,
+            None if id == "kb" => Kind::Keyboard,
+            None if ZONES.iter().any(|z| z.0 == id && z.2) => Kind::Strip,
+            None => Kind::Single,
+        }
+    }
+    pub fn name(&self, id: &str) -> String {
+        match &self.ext {
+            Some(e) if e.zone.is_empty() || e.zone == e.device => e.device.clone(),
+            Some(e) => format!("{}, {}", e.device, e.zone),
+            None => ZONES.iter().find(|z| z.0 == id).map_or(id, |z| tr(z.1)).to_string(),
+        }
+    }
+    fn overlaps(&self, o: &ZoneCfg) -> bool {
+        self.x < o.x + o.w && o.x < self.x + self.w && self.y < o.y + o.h && o.y < self.y + self.h
+    }
+}
+impl Default for ZoneCfg {
+    fn default() -> Self {
+        ZoneCfg { enabled: true, x: 0.0, y: 0.0, w: 0.1, h: 0.05, reverse: false, leds: 1, brightness: 1.0, gamma: 1.0, gain: [1.0; 3], ext: None }
+    }
+}
+
+/// (id, nom, adressable)
+pub const ZONES: &[(&str, &str, bool)] = &[
+    ("kb", "Wooting 80HE", false),
+    ("dled1", "Bande D_LED1", true),
+    ("dled2", "Bande D_LED2", true),
+    ("ledc1", "Connecteur LED_C1", false),
+    ("ledc2", "Connecteur LED_C2", false),
+    ("cpu", "Ventirad LED_CPU", false),
+];
+pub const MAX_STRIP: u32 = 256;
+pub const MAX_EXT_LEDS: u32 = 1024;
+
+fn default_zone(id: &str) -> ZoneCfg {
+    let (x, y, w, h, leds) = match id {
+        "kb" => (0.02, 0.32, 0.72, 0.26, 1),
+        "dled1" => (0.02, 0.05, 0.45, 0.04, 30),
+        "dled2" => (0.02, 0.15, 0.45, 0.04, 30),
+        "ledc1" => (0.55, 0.05, 0.08, 0.08, 1),
+        "ledc2" => (0.67, 0.05, 0.08, 0.08, 1),
+        _ => (0.82, 0.05, 0.12, 0.12, 1),
+    };
+    ZoneCfg { x, y, w, h, leds, ..Default::default() }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Une configuration d'avant les langues reste en français.
+    #[serde(default = "french")]
+    pub lang: Lang,
+    pub enabled: bool,
+    pub fps: u32,
+    pub brightness: f32,
+    pub active: String,
+    pub fade_ms: u32,
+    pub iso: bool,
+    /// 0 = jamais.
+    pub idle_minutes: u32,
+    pub off_on_lock: bool,
+    pub hotkeys: bool,
+    /// Utilise les appareils d'un serveur OpenRGB lancé sur ce PC.
+    pub openrgb: bool,
+    /// Animations de la fenêtre de réglage.
+    pub animations: bool,
+    pub profiles: Vec<Profile>,
+    pub rules: Vec<Rule>,
+    pub zones: BTreeMap<String, ZoneCfg>,
+    /// Écrans du PC, par identifiant de [`crate::screens::detect`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub screens: BTreeMap<String, crate::screens::Screen>,
+}
+
+fn french() -> Lang {
+    Lang::Fr
+}
+impl Default for Config {
+    fn default() -> Self {
+        let mut c = Config {
+            lang: Lang::Auto,
+            enabled: true,
+            fps: 30,
+            brightness: 1.0,
+            active: String::new(),
+            fade_ms: 400,
+            iso: true,
+            idle_minutes: 0,
+            off_on_lock: true,
+            hotkeys: false,
+            openrgb: false,
+            animations: true,
+            profiles: presets(),
+            rules: vec![],
+            zones: BTreeMap::new(),
+            screens: BTreeMap::new(),
+        };
+        c.normalize();
+        c
+    }
+}
+
+pub(crate) fn clamp(v: &mut f32, lo: f32, hi: f32, def: f32) {
+    *v = if v.is_finite() { v.clamp(lo, hi) } else { def };
+}
+
+impl Config {
+    /// Ramène toute valeur (fichier édité à la main compris) dans des bornes sûres.
+    pub fn normalize(&mut self) {
+        self.fps = self.fps.clamp(5, 60);
+        clamp(&mut self.brightness, 0.0, 1.0, 1.0);
+        self.fade_ms = self.fade_ms.min(5000);
+        if self.profiles.is_empty() {
+            self.profiles = presets();
+        }
+        if !self.profiles.iter().any(|p| p.name == self.active) {
+            self.active = self.profiles[0].name.clone();
+        }
+        let mut n = 0;
+        self.zones.retain(|k, z| {
+            let ext = k.starts_with(EXT) && z.ext.is_some();
+            n += ext as usize;
+            if ext { n <= MAX_EXT } else { ZONES.iter().any(|z| z.0 == k) }
+        });
+        for (id, _, strip) in ZONES {
+            let z = self.zones.entry(id.to_string()).or_insert_with(|| default_zone(id));
+            z.leds = if *strip { z.leds.min(MAX_STRIP) } else { 1 };
+            z.ext = None;
+        }
+        for z in self.zones.values_mut() {
+            if let Some(e) = &mut z.ext {
+                z.leds = z.leds.clamp(1, MAX_EXT_LEDS);
+                if e.cols > 256 || e.cells.len() > 8192 || (e.cols > 0 && !e.cells.len().is_multiple_of(e.cols as usize)) {
+                    (e.cols, e.cells) = (0, vec![]);
+                }
+            }
+            clamp(&mut z.w, 0.01, 1.0, 0.1);
+            clamp(&mut z.h, 0.01, 0.6, 0.05);
+            clamp(&mut z.x, 0.0, 1.0, 0.0);
+            clamp(&mut z.y, 0.0, 0.6, 0.0);
+            clamp(&mut z.brightness, 0.0, 1.0, 1.0);
+            clamp(&mut z.gamma, 0.3, 4.0, 1.0);
+            z.gain.iter_mut().for_each(|g| clamp(g, 0.0, 1.0, 1.0));
+        }
+        while self.screens.len() > 32 {
+            self.screens.pop_last();
+        }
+        self.screens.values_mut().for_each(|s| s.normalize());
+        for p in &mut self.profiles {
+            p.own.retain(|_, o| !o.is_empty());
+            for o in p.own.values_mut().filter(|o| o.leds.len() > MAX_EXT_LEDS as usize) {
+                o.leds = std::mem::take(&mut o.leds).into_iter().take(MAX_EXT_LEDS as usize).collect();
+            }
+        }
+        for l in self.profiles.iter_mut().flat_map(|p| p.layers.iter_mut().chain(p.own.values_mut().filter_map(|o| o.effect.as_mut()))) {
+            clamp(&mut l.opacity, 0.0, 1.0, 1.0);
+            clamp(&mut l.speed, -5.0, 5.0, 0.3);
+            clamp(&mut l.scale, 0.05, 10.0, 1.0);
+            clamp(&mut l.angle, -360.0, 360.0, 0.0);
+            clamp(&mut l.cx, 0.0, 1.0, 0.5);
+            clamp(&mut l.cy, 0.0, 0.6, 0.3);
+            clamp(&mut l.p1, 0.0, 1.0, 0.5);
+            clamp(&mut l.p2, 0.0, 1.0, 0.5);
+            clamp(&mut l.amount, -2.0, 2.0, 1.0);
+            l.palette.iter_mut().for_each(|s| clamp(&mut s.pos, 0.0, 1.0, 0.0));
+            if l.palette.is_empty() {
+                l.palette = rainbow();
+            }
+        }
+    }
+
+    /// Zones présentes sur la scène.
+    pub fn lit(&self) -> impl DoubleEndedIterator<Item = (&String, &ZoneCfg)> {
+        self.zones.iter().filter(|(_, z)| z.enabled && (self.openrgb || z.ext.is_none()))
+    }
+    /// Zones dans l'ordre d'affichage : pilotes directs, puis OpenRGB s'il est activé.
+    pub fn zone_ids(&self) -> Vec<String> {
+        let own = ZONES.iter().map(|z| z.0.to_string());
+        own.chain(self.zones.keys().filter(|k| self.openrgb && k.starts_with(EXT)).cloned()).filter(|k| self.zones.contains_key(k)).collect()
+    }
+    /// Intègre les zones annoncées par OpenRGB sans toucher aux réglages déjà faits. `off` : zones à ne pas activer d'office.
+    pub fn merge_ext(&mut self, found: Vec<(String, u32, Ext)>, off: impl Fn(&Ext) -> bool) -> bool {
+        let mut changed = false;
+        for (id, leds, e) in found {
+            if let Some(z) = self.zones.get_mut(&id) {
+                if z.leds != leds || z.ext.as_ref() != Some(&e) {
+                    (z.leds, z.ext) = (leds, Some(e));
+                    changed = true;
+                }
+                continue;
+            }
+            if self.zones.keys().filter(|k| k.starts_with(EXT)).count() >= MAX_EXT {
+                break;
+            }
+            let (w, h) = if e.cols > 0 { (0.3, 0.12) } else if leds > 1 { (0.3, 0.03) } else { (0.06, 0.05) };
+            let mut z = ZoneCfg { enabled: !off(&e), w, h, leds, ext: Some(e), ..Default::default() };
+            if z.enabled {
+                self.place(&mut z);
+            }
+            self.zones.insert(id, z);
+            changed = true;
+        }
+        changed
+    }
+    /// Pose la zone au premier emplacement libre de la scène, en la réduisant s'il le faut.
+    fn place(&self, z: &mut ZoneCfg) {
+        for k in [1.0, 0.7, 0.5, 0.35] {
+            for yi in 0..28 {
+                for xi in 0..48 {
+                    let t = ZoneCfg { x: 0.02 + xi as f32 * 0.02, y: 0.04 + yi as f32 * 0.02, w: z.w * k, h: z.h * k, ..Default::default() };
+                    // place pour le nom de la zone (au-dessus) et celui de sa voisine (au-dessous)
+                    let pad = ZoneCfg { y: t.y - 0.03, h: t.h + 0.06, w: t.w + 0.01, ..t.clone() };
+                    if t.x + t.w <= 0.99 && t.y + t.h <= 0.59 && !self.zones.values().any(|o| o.enabled && o.overlaps(&pad)) {
+                        (z.x, z.y, z.w, z.h) = (t.x, t.y, t.w, t.h);
+                        return;
+                    }
+                }
+            }
+        }
+        (z.x, z.y) = (0.02, 0.04);
+    }
+
+    pub fn dir() -> PathBuf {
+        PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Prisme")
+    }
+    pub fn path() -> PathBuf {
+        Self::dir().join("config.json")
+    }
+    pub fn load() -> Config {
+        let p = Self::path();
+        let Ok(s) = std::fs::read(&p) else { return Config::default() };
+        match serde_json::from_slice::<Config>(&s) {
+            Ok(mut c) => {
+                c.normalize();
+                c
+            }
+            Err(_) => {
+                // ne jamais écraser une configuration illisible
+                let _ = std::fs::copy(&p, p.with_extension("invalide.json"));
+                Config::default()
+            }
+        }
+    }
+    pub fn save(&self) -> std::io::Result<()> {
+        std::fs::create_dir_all(Self::dir())?;
+        let tmp = Self::path().with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(tmp, Self::path())
+    }
+}
+
+pub fn presets() -> Vec<Profile> {
+    let p = |name: &str, layers: Vec<Layer>| Profile { name: tr(name).into(), layers, ..Default::default() };
+    let l = Layer::new;
+    vec![
+        p("Aurore", vec![
+            Layer { speed: 0.25, scale: 1.2, ..l(Effect::Aurora) },
+            Layer { palette: stops(&[(0.0, 0xffffff), (1.0, 0x58ffd0)]), ..l(Effect::Ripple) },
+        ]),
+        p("Arc-en-ciel", vec![Layer { angle: 20.0, ..l(Effect::Wave) }]),
+        p("Braise", vec![
+            l(Effect::Fire),
+            Layer { palette: stops(&[(0.0, 0xfff2c0), (1.0, 0xff5000)]), ..l(Effect::KeyFade) },
+        ]),
+        p("Musique", vec![
+            Layer { palette: stops(&[(0.0, 0x00123a), (1.0, 0x3a0030)]), speed: 0.1, signal: Signal::Bass, target: Target::Opacity, ..l(Effect::Plasma) },
+            Layer { fit: true, blend: Blend::Lighten, ..l(Effect::Spectrum) },
+        ]),
+        p("Ambiance écran", vec![l(Effect::Ambient)]),
+        p("Système", vec![
+            Layer { palette: stops(&[(0.0, 0x06121e)]), ..l(Effect::Solid) },
+            Layer { name: tr("Charge CPU").into(), fit: true, blend: Blend::Lighten, ..l(Effect::Gauge) },
+            Layer { palette: stops(&[(0.0, 0xffffff), (1.0, 0x3aa0ff)]), ..l(Effect::KeyFade) },
+        ]),
+        p("Nuit étoilée", vec![
+            Layer { palette: stops(&[(0.0, 0x000618), (1.0, 0x06205a)]), angle: 90.0, ..l(Effect::Gradient) },
+            Layer { blend: Blend::Add, ..l(Effect::Twinkle) },
+        ]),
+        p("Blanc fixe", vec![Layer { palette: stops(&[(0.0, 0xffffff)]), ..l(Effect::Solid) }]),
+        p("Script", vec![l(Effect::Script)]),
+    ]
+}

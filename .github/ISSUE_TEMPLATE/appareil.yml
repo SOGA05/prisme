@@ -1,0 +1,20 @@
+name: Demander un appareil
+description: Faire piloter un nouvel appareil directement par Prisme
+labels: [appareil]
+body:
+  - type: input
+    attributes:
+      label: Marque et modèle exacts
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Fonctionne-t-il déjà avec OpenRGB ?
+      options: ["Oui", "Non", "Je n'ai pas essayé"]
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Identifiants USB
+      description: Gestionnaire de périphériques, propriétés de l'appareil, onglet Détails, « Numéros d'identification du matériel ».
+      render: text

@@ -1,0 +1,476 @@
+//! Interface de réglage : ouverte à la demande, elle ne consomme rien une fois fermée.
+#![windows_subsystem = "windows"]
+mod panels;
+mod preview;
+mod screens;
+mod stage;
+#[cfg(test)]
+mod shots;
+#[cfg(test)]
+mod tests;
+mod theme;
+mod widgets;
+
+use eframe::egui::*;
+use prisme::ipc::{self, Board, Ipc, Status};
+use prisme::lang::{self, tf, tr};
+use prisme::layout::{self, Led};
+use prisme::model::*;
+use prisme::{devices, expr, win};
+use std::time::{Duration, Instant};
+use theme::*;
+
+#[derive(PartialEq, Clone, Copy, Debug)]
+enum Tab {
+    Layer,
+    Devices,
+    Screens,
+    Settings,
+}
+/// Ce que la galerie est en train de choisir.
+#[derive(PartialEq, Clone, Copy, Debug)]
+enum Pick {
+    Add,
+    Change,
+    Profile,
+}
+
+struct App {
+    /// Langue de la dernière image dessinée.
+    lang: Lang,
+    ipc: Ipc,
+    /// Faux dans les tests : ni moteur lancé, ni fichier écrit, ni registre modifié.
+    live: bool,
+    cfg: Config,
+    seq: u32,
+    status: Option<Status>,
+    frame: Vec<Rgb>,
+    leds: Vec<Led>,
+    tab: Tab,
+    sel: usize,
+    stop: usize,
+    brush: Rgb,
+    drag_zone: Option<(String, bool)>,
+    rename: Option<(String, String)>,
+    import: Option<(String, String)>,
+    pick: Option<Pick>,
+    toast: Option<(String, Instant, bool)>,
+    undo: Vec<Config>,
+    redo: Vec<Config>,
+    changed_at: Instant,
+    /// La prochaine modification est une étape d'annulation à part entière.
+    step: bool,
+    autostart: bool,
+    /// Matériel piloté directement et branché : (clavier, carte mère).
+    found: (bool, bool),
+    apps: Vec<String>,
+    script_err: (String, Option<String>),
+    started: Instant,
+    born: Instant,
+    light: Light,
+    previews: preview::Previews,
+    /// Identités stables des calques affichés : elles permettent d'animer leur déplacement.
+    ids: Vec<u64>,
+    ids_of: String,
+    next_id: u64,
+    lift: Option<u64>,
+    screens: screens::View,
+    /// Où la scène est dessinée ; sa largeur donne l'échelle.
+    scene: Rect,
+}
+
+impl App {
+    fn new(ipc: Ipc, board: Board, live: bool) -> App {
+        if live && !ipc::engine_running() {
+            Self::spawn_engine();
+        }
+        let t = Instant::now();
+        while live && (ipc.seq() == 0 || !ipc::engine_running()) && t.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let (seq, cfg) = ipc.get_config().unwrap_or_else(|| (0, if live { Config::load() } else { Config::default() }));
+        App {
+            lang: cfg.lang, leds: layout::build(&cfg), ipc, live, cfg, seq, status: None, frame: vec![], tab: Tab::Layer, sel: 0, stop: 0,
+            brush: [255, 90, 0], drag_zone: None, rename: None, import: None, pick: None, toast: None, undo: vec![], redo: vec![],
+            changed_at: Instant::now(), step: true, autostart: live && win::autostart(),
+            found: if live { devices::detected() } else { (true, true) }, apps: vec![], script_err: Default::default(),
+            started: Instant::now(), born: Instant::now(), light: Light::default(), previews: Default::default(),
+            ids: vec![], ids_of: String::new(), next_id: 0, lift: None, screens: screens::View::new(board), scene: Rect::ZERO,
+        }
+    }
+    fn spawn_engine() {
+        // fenêtre de développement : ne jamais disputer les LED au Prisme installé
+        if ipc::space() != "Prisme" {
+            return;
+        }
+        if let Ok(p) = std::env::current_exe() {
+            let _ = std::process::Command::new(p.with_file_name("prisme.exe")).arg("--tray").spawn();
+        }
+    }
+    fn browse(&self, to: &str) {
+        if self.live {
+            win::open_url(to);
+        }
+    }
+    fn start_engine(&mut self) {
+        if self.live {
+            Self::spawn_engine();
+        }
+        self.started = Instant::now();
+    }
+    fn cur(&self) -> usize {
+        self.cfg.profiles.iter().position(|p| p.name == self.cfg.active).unwrap_or(0)
+    }
+    fn select(&mut self, k: usize) {
+        self.sel = k;
+        self.stop = 0;
+    }
+    fn unique(&self, base: &str) -> String {
+        let base = if base.trim().is_empty() { tr("Profil") } else { base.trim() };
+        (1..).map(|i| if i == 1 { base.to_string() } else { format!("{base} {i}") })
+            .find(|n| !self.cfg.profiles.iter().any(|p| p.name == *n)).unwrap()
+    }
+    fn add_profile(&mut self, name: &str, layers: Vec<Layer>) {
+        let name = self.unique(name);
+        self.cfg.active = name.clone();
+        self.cfg.profiles.push(Profile { name, layers, ..Default::default() });
+        self.step = true;
+        self.select(0);
+    }
+    fn copy_profile(&mut self, i: usize) {
+        let p = self.cfg.profiles[i].clone();
+        self.add_profile(&p.name, p.layers);
+        self.cfg.profiles.last_mut().unwrap().own = p.own;
+    }
+    fn say(&mut self, text: String, undo: bool) {
+        self.toast = Some((text, Instant::now(), undo));
+        self.step |= undo;
+    }
+    /// Attribue une identité à chaque calque du profil affiché.
+    fn sync_ids(&mut self, i: usize) {
+        let p = &self.cfg.profiles[i];
+        if self.ids_of != p.name || self.ids.len() != p.layers.len() {
+            self.ids_of = p.name.clone();
+            self.ids = (0..p.layers.len() as u64).map(|k| self.next_id + 1 + k).collect();
+            self.next_id += p.layers.len() as u64;
+            self.lift = None;
+        }
+    }
+
+    // ------------------------------------------------------------ Modifications
+
+    fn commit(&mut self, before: Config) {
+        // un réglage continu (réglette) compte pour une seule étape
+        if self.step || self.changed_at.elapsed() > Duration::from_millis(600) {
+            self.undo.push(before);
+            if self.undo.len() > 60 {
+                self.undo.remove(0);
+            }
+        }
+        self.step = false;
+        self.redo.clear();
+        self.changed_at = Instant::now();
+        self.send();
+    }
+    fn undo(&mut self) {
+        if let Some(c) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.cfg, c));
+            self.restored();
+        }
+    }
+    fn redo(&mut self) {
+        if let Some(c) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.cfg, c));
+            self.restored();
+        }
+    }
+    fn restored(&mut self) {
+        self.step = true;
+        let n = self.cfg.profiles[self.cur()].layers.len();
+        self.select(self.sel.min(n.saturating_sub(1)));
+        self.send();
+    }
+    fn send(&mut self) {
+        self.cfg.normalize();
+        self.leds = layout::build(&self.cfg);
+        if let Some(s) = self.ipc.put_config(&self.cfg, true) {
+            self.seq = s;
+        }
+        if self.status.is_none() && self.live {
+            let _ = self.cfg.save();
+        }
+    }
+
+    fn poll(&mut self) {
+        // changement venu du moteur (menu, raccourci) : le reprendre
+        if self.ipc.seq() != self.seq {
+            if let Some((s, c)) = self.ipc.get_config() {
+                (self.seq, self.cfg) = (s, c);
+                self.leds = layout::build(&self.cfg);
+            }
+        }
+        let was = self.status.is_some();
+        self.status = self.ipc.get_status(&mut self.frame);
+        if was && self.status.is_none() {
+            self.started = Instant::now();
+        }
+    }
+
+    // ------------------------------------------------------------ Menu et barre du haut
+
+    fn nav(&mut self, ui: &mut Ui, r: Rect) {
+        const H: f32 = 60.0;
+        let ctx = ui.ctx().clone();
+        let all = [(Tab::Layer, icon::COLOR, "Éclairage"), (Tab::Devices, icon::KEYS, "Appareils"), (Tab::Screens, icon::SCREEN, "Écrans"), (Tab::Settings, icon::GEAR, "Réglages")];
+        let at = |k: f32| Rect::from_min_size(r.min + vec2(8.0, 12.0 + k * (H + 6.0)), vec2(r.width() - 16.0, H));
+        let k = all.iter().position(|a| a.0 == self.tab).unwrap_or(0);
+        let y = glide(&ctx, Id::unique("page-active"), at(k as f32).top() - r.top());
+        ui.painter().rect_filled(Rect::from_min_size(pos2(r.left() + 8.0, r.top() + y), vec2(r.width() - 16.0, H)), 12.0, RAISED);
+        for (i, (t, ico, name)) in all.into_iter().enumerate() {
+            let name = tr(name);
+            let c = at(i as f32);
+            let resp = ui.interact(c, Id::unique(("page", i)), Sense::click());
+            let on = t == self.tab;
+            resp.widget_info(|| WidgetInfo::selected(accesskit::Role::Tab, true, on, name));
+            let h = anim(&ctx, resp.id, on || resp.hovered());
+            let sel = anim(&ctx, resp.id.with("choisi"), on);
+            let col = DIM.lerp_to_gamma(TEXT, h);
+            ui.painter().text(c.center() - vec2(0.0, 10.0), Align2::CENTER_CENTER, ico, icons(20.0), col.lerp_to_gamma(accent(&ctx), sel));
+            ui.painter().text(c.center() + vec2(0.0, 16.0), Align2::CENTER_CENTER, name, if on { bold(12.0) } else { font(12.0) }, col);
+            if resp.has_focus() {
+                ui.painter().rect_stroke(c, 12.0, Stroke::new(1.5, TEXT), StrokeKind::Inside);
+            }
+            if resp.clicked() && !on {
+                self.tab = t;
+                if self.live {
+                    self.found = devices::detected();
+                }
+            }
+        }
+        // le coût du moteur reste toujours visible
+        let b = Rect::from_min_max(pos2(r.left() + 4.0, r.bottom() - 46.0), pos2(r.right() - 4.0, r.bottom() - 10.0));
+        let c = b.center();
+        if let Some(s) = self.status {
+            ui.painter().text(c - vec2(0.0, 8.0), Align2::CENTER_CENTER, lang::num(format!("{:.2} %", s.cpu * 100.0)), bold(12.5), TEXT);
+            ui.painter().text(c + vec2(0.0, 8.0), Align2::CENTER_CENTER, tf("{} Mo", &[&lang::num(format!("{:.1}", s.mem as f32 / 1048576.0))]), font(12.0), DIM);
+            ui.interact(b, Id::unique("cout"), Sense::hover()).on_hover_text(tr("Ce que Prisme consomme en ce moment : processeur et mémoire du moteur."));
+        }
+    }
+
+    /// Ce qui mérite l'attention de l'utilisateur, s'il y a quelque chose.
+    fn notice(&self) -> Option<String> {
+        let s = self.status?;
+        let used = |f: &dyn Fn(&str) -> bool| self.cfg.lit().any(|(k, _)| f(k));
+        if s.off > 0 {
+            return Some(tr(["Éteint : session verrouillée", "Éteint : PC inactif"][(s.off as usize - 1).min(1)]).into());
+        }
+        [(s.kb, used(&|k| k == "kb"), "Clavier introuvable"), (s.mobo, used(&|k| k != "kb" && !k.starts_with(EXT)), "Carte mère introuvable"), (s.orgb, self.cfg.openrgb, "OpenRGB ne répond pas")]
+            .into_iter().find(|a| a.1 && a.0 == 0).map(|a| tr(a.2).into())
+    }
+
+    fn header(&mut self, ui: &mut Ui, r: Rect, jump: &mut i32) {
+        let name = match self.tab {
+            Tab::Layer => self.cfg.active.clone(),
+            Tab::Devices => tr("Appareils").into(),
+            Tab::Screens => tr("Écrans").into(),
+            Tab::Settings => tr("Réglages").into(),
+        };
+        let mut ui = ui.new_child(UiBuilder::new().id_salt("haut").max_rect(r).layout(Layout::right_to_left(Align::Center)));
+        let ui = &mut ui;
+        widgets::switch(ui, &mut self.cfg.enabled, "Allumer ou éteindre toutes les LED");
+        ui.add_space(4.0);
+        ui.add_enabled_ui(self.cfg.enabled, |ui| {
+            let mut b = self.cfg.brightness * 100.0;
+            let (n, _) = ui.allocate_exact_size(vec2(44.0, 20.0), Sense::hover());
+            ui.painter().text(n.left_center() + vec2(4.0, 0.0), Align2::LEFT_CENTER, format!("{b:.0} %"), font(13.5), if self.cfg.enabled { TEXT } else { DIM });
+            if widgets::rail(ui, "Luminosité générale", &mut b, 0.0..=100.0, false, 130.0) {
+                self.cfg.brightness = b / 100.0;
+            }
+            let (i, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+            ui.painter().text(i.center(), Align2::CENTER_CENTER, icon::LIGHT, icons(15.0), DIM);
+        });
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if widgets::icon_button(ui, icon::REDO, "Rétablir (Ctrl+Y)", !self.redo.is_empty()).clicked() {
+            *jump = 1;
+        }
+        if widgets::icon_button(ui, icon::UNDO, "Annuler (Ctrl+Z)", !self.undo.is_empty()).clicked() {
+            *jump = -1;
+        }
+        ui.add_space(10.0);
+        if self.status.is_none() && self.started.elapsed() > Duration::from_secs(3) {
+            if ui.button(tr("Démarrer le moteur")).clicked() {
+                self.start_engine();
+            }
+            ui.add_space(6.0);
+            ui.label(RichText::new(tr("Moteur arrêté")).size(13.0).color(WARN));
+        } else if let Some(t) = self.notice() {
+            ui.label(RichText::new(t).size(13.0).color(WARN));
+        }
+        let left = ui.available_rect_before_wrap();
+        let mut j = text::LayoutJob::simple_singleline(name, bold(23.0), TEXT);
+        j.wrap = text::TextWrapping::truncate_at_width((left.width() - 16.0).max(60.0));
+        let g = ui.painter().layout_job(j);
+        ui.painter().galley(pos2(r.left() + 4.0, r.center().y - g.size().y / 2.0), g, TEXT);
+    }
+
+    fn draw(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        self.poll();
+        lang::set(self.cfg.lang);
+        if self.lang != self.cfg.lang {
+            self.lang = self.cfg.lang;
+            self.screens.forget_names();
+        }
+        let calm = !self.cfg.animations || (self.live && !win::animations());
+        let speed = if calm { 0.0 } else { 0.16 };
+        if motion(&ctx) != speed {
+            ctx.global_style_mut(|s| s.animation_time = speed);
+        }
+        let (dt, time) = ctx.input(|i| (i.stable_dt.min(0.1), i.time));
+        self.light.update(&self.leds, if self.status.is_some() { &self.frame } else { &[] }, dt);
+        set_accent(&ctx, self.light.accent());
+        if !calm || time < 1.0 {
+            self.previews.tick(time);
+        }
+        self.previews.sweep(ctx.cumulative_pass_nr());
+
+        let before = self.cfg.clone();
+        let (undo, redo) = if ctx.egui_wants_keyboard_input() {
+            (false, false)
+        } else {
+            ctx.input_mut(|i| {
+                let redo = i.consume_key(Modifiers::COMMAND, Key::Y) || i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+                (i.consume_key(Modifiers::COMMAND, Key::Z), redo)
+            })
+        };
+        let mut jump = 0i32;
+        if undo || redo {
+            jump = if undo { -1 } else { 1 };
+        }
+
+        if self.tab == Tab::Screens {
+            self.poll_screens(&ctx);
+        } else {
+            self.screens.rest();
+        }
+        let full = ui.available_rect_before_wrap();
+        ui.painter().rect_filled(full, 0.0, BG);
+        let nav = Rect::from_min_size(full.min, vec2(80.0, full.height()));
+        self.nav(ui, nav);
+        let body = Rect::from_min_max(pos2(nav.right(), full.top()), full.max - vec2(GAP, 0.0));
+        let head = Rect::from_min_size(body.min, vec2(body.width(), 56.0));
+        self.header(ui, head, &mut jump);
+        let body = body.with_min_y(head.bottom());
+
+        // le contenu d'une page arrive en fondu
+        let id = Id::unique("contenu");
+        let shown: Option<(u8, f64)> = ctx.data(|d| d.get_temp(id));
+        let since = match shown {
+            Some((t, s)) if t == self.tab as u8 => s,
+            _ => {
+                ctx.data_mut(|d| d.insert_temp(id, (self.tab as u8, time)));
+                time
+            }
+        };
+        let k = if motion(&ctx) > 0.0 { ((time - since) as f32 / 0.2).clamp(0.0, 1.0) } else { 1.0 };
+        if k < 1.0 {
+            ctx.request_repaint();
+        }
+        let tab = self.tab;
+        let part = |ui: &mut Ui, name: &str, r: Rect, f: &mut dyn FnMut(&mut Ui)| {
+            let mut ui = ui.new_child(UiBuilder::new().id_salt((name, tab as u8)).max_rect(r).layout(Layout::top_down(Align::LEFT)));
+            ui.set_clip_rect(r.expand(4.0).intersect(full));
+            ui.multiply_opacity(0.1 + 0.9 * k);
+            f(&mut ui);
+        };
+        if tab == Tab::Settings {
+            let r = body.with_max_x(body.left() + body.width().min(1100.0));
+            part(ui, "page", r, &mut |ui| {
+                ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.settings(ui));
+            });
+        } else {
+            let side = body.with_min_x(body.right() - 340.0);
+            let main = body.with_max_x(side.left() - GAP);
+            // la page « Appareils » donne toute la place à la scène
+            let h = match tab {
+                Tab::Devices => body.height() - GAP - 26.0,
+                _ => (main.width() * 0.6).min(body.height() * if tab == Tab::Screens { 0.58 } else { 0.62 }),
+            };
+            let stage = Rect::from_min_size(main.min, vec2(main.width(), h));
+            // la lumière des LED déborde de la scène sur la fenêtre
+            let under = Rect::from_min_size(stage.left_bottom() - vec2(0.0, 20.0), vec2(stage.width(), 170.0));
+            spill(ui.painter(), under, &self.light.below, 0.15);
+            ui.painter().rect_filled(stage, ROUND + 2, STAGE);
+            part(ui, "scene", stage, &mut |ui| if tab == Tab::Screens { self.screen_stage(ui, h) } else { self.stage(ui, h) });
+            ui.painter().rect_stroke(stage, ROUND + 2, Stroke::new(1.0, Color32::from_white_alpha(14)), StrokeKind::Inside);
+            let rest = main.with_min_y(stage.bottom() + GAP);
+            part(ui, "dessous", rest, &mut |ui| match tab {
+                Tab::Layer => self.profiles(ui),
+                Tab::Screens => self.screen_shelf(ui),
+                _ => widgets::hint(ui, "Glisse un appareil pour le placer comme chez toi. Le point en bas à droite change sa taille."),
+            });
+            part(ui, "panneau", side, &mut |ui| {
+                ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match tab {
+                    Tab::Layer => self.inspector(ui),
+                    Tab::Devices => self.devices(ui),
+                    _ => self.screen_panel(ui),
+                });
+            });
+        }
+        self.gallery(&ctx);
+        self.import_window(&ctx);
+        if self.cfg != before {
+            self.commit(before);
+        }
+        match jump {
+            -1 => self.undo(),
+            1 => self.redo(),
+            _ => {}
+        }
+        self.toast(&ctx);
+
+        let (focus, mini) = ctx.input(|i| (i.focused, i.viewport().minimized == Some(true)));
+        ctx.request_repaint_after(Duration::from_millis(if mini { 1000 } else if focus { 33 } else { 100 }));
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+    fn clear_color(&self, _: &Visuals) -> [f32; 4] {
+        Rgba::from(BG).to_array()
+    }
+}
+
+fn main() -> eframe::Result {
+    let Some(_one) = ipc::single_instance(ipc::UI_MUTEX) else {
+        win::focus_ui();
+        return Ok(());
+    };
+    let (Ok(ipc), Ok(board)) = (Ipc::open(), Board::named(&ipc::space())) else { return Ok(()) };
+    lang::set(Lang::Auto);
+    let opt = eframe::NativeOptions {
+        viewport: ViewportBuilder::default().with_title("Prisme").with_inner_size([1280.0, 820.0]).with_min_inner_size([1020.0, 660.0]).with_icon(logo()),
+        ..Default::default()
+    };
+    eframe::run_native("Prisme", opt, Box::new(|cc| {
+        theme::install(&cc.egui_ctx);
+        win::tint_title_bar([BG.r(), BG.g(), BG.b()]);
+        Ok(Box::new(App::new(ipc, board, true)))
+    }))
+}
+
+fn logo() -> IconData {
+    let n = 64u32;
+    let rgba = (0..n * n)
+        .flat_map(|i| {
+            let (dx, dy) = ((i % n) as f32 - 31.5, (i / n) as f32 - 31.5);
+            let a = (9.0 - (dx.hypot(dy) - 21.0).abs()).clamp(0.0, 1.0);
+            let c = expr::hsv(dy.atan2(dx) / std::f32::consts::TAU, 0.85, 1.0);
+            [(c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, (a * 255.0) as u8]
+        })
+        .collect();
+    IconData { rgba, width: n, height: n }
+}

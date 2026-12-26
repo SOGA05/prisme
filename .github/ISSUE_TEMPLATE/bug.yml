@@ -1,0 +1,25 @@
+name: Signaler un problème
+description: Quelque chose ne marche pas comme prévu
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: Que se passe-t-il ?
+      description: Ce que tu as fait, ce que tu attendais, ce que tu as vu sur les LED.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version de Prisme
+      description: Onglet Réglages, tout en bas.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Matériel détecté
+      description: Dans un terminal, lance `"%LOCALAPPDATA%\Programs\Prisme\prisme-probe.exe"` et colle le résultat.
+      render: text
+  - type: input
+    attributes:
+      label: Autres logiciels RGB ouverts
+      placeholder: GIGABYTE Control Center, Wootility, SignalRGB, OpenRGB...

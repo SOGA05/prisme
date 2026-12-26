@@ -1,0 +1,108 @@
+<div align="center">
+
+<img src="assets/logo.png" width="96" alt="">
+
+# Prisme
+
+**Tout ton RGB, dans un logiciel qui ne consomme presque rien.**
+
+Windows 10 et 11, écrit en Rust, libre et gratuit. Sans compte, sans pub, sans télémétrie.
+
+![La fenêtre de Prisme](docs/interface.png)
+
+</div>
+
+> **Version bêta.** Ça marche sur mon PC, il reste à voir sur le tien. Un souci ? [Ouvre un ticket](../../issues) avec ton matériel et ce qui s'est passé.
+>
+> *Beta. The app is available in English, Spanish, German and Portuguese: it follows your Windows language.*
+
+## Ce que ça consomme
+
+Le moteur est le seul programme qui reste ouvert. L'interface se ferme complètement quand tu n'en as pas besoin. Un second petit programme ne tourne que si tu actives un écran.
+
+| Profil actif | Processeur | Mémoire privée |
+|---|---|---|
+| Couleur fixe | 0,000 % | 2,2 Mo |
+| Arc-en-ciel animé, 30 images/s | 0,03 % | 2,3 Mo |
+
+Mesuré sur 20 secondes, interface fermée, sur un Ryzen 7 5700X avec un clavier et une carte mère. Le pourcentage porte sur le processeur entier, comme dans le Gestionnaire des tâches. La mémoire peut monter à une dizaine de Mo selon les effets utilisés.
+
+Tu n'as pas à me croire : Prisme affiche son propre coût en direct, en bas à gauche.
+
+## Ce que ça fait
+
+- **22 effets** à empiler en calques, avec 8 modes de mélange : vagues, feu, aurore, pluie, spectre audio, ambiance écran, ondes de frappe...
+- **Tout est réglable** : palettes, vitesse, échelle, angle, centre, zones éclairées.
+- **Réactif** au son, à l'écran, aux touches, au processeur, à la carte graphique et à sa température.
+- **Scripts** pour créer tes propres effets en quelques lignes.
+- **Une scène** où tu places chaque appareil comme sur ton bureau : les effets traversent tout ton setup.
+- **Un profil par jeu ou par application**, activé tout seul.
+- **Aperçus animés** : chaque effet se montre en mouvement avant que tu le choisisses, et tout s'annule avec Ctrl+Z.
+- **Écrans** : watercooling à écran, petit écran USB ou second écran, avec tes images, tes vidéos, l'heure et les mesures du PC.
+- **Cinq langues** : français, anglais, espagnol, allemand et portugais.
+- **Partage** : un profil se copie et se colle, en texte.
+
+![La galerie : chaque effet y est montré en mouvement](docs/effets.png)
+
+## Installer
+
+Télécharge l'installateur dans [Releases](../../releases), ou l'archive portable. Aucun droit administrateur n'est demandé.
+
+> Windows peut afficher « Windows a protégé votre ordinateur », car les fichiers ne sont pas signés (un certificat est payant). Vérifie que ton fichier vient bien d'ici, compare son empreinte avec `SHA256SUMS.txt`, puis clique sur « Informations complémentaires » et « Exécuter quand même ». Tu peux aussi [compiler toi-même](CONTRIBUTING.md).
+
+## Matériel
+
+| Appareil | Comment | Testé sur du vrai matériel |
+|---|---|---|
+| Wooting 80HE | Direct, touche par touche | Oui |
+| Cartes mères Gigabyte à contrôleur ITE 5702 | Direct : D_LED1, D_LED2, LED_C1, LED_C2, LED_CPU | Oui, B550M AORUS ELITE |
+| Tout ce que gère [OpenRGB](https://openrgb.org) : cartes graphiques, mémoire, ventilateurs, souris, autres claviers | Par OpenRGB, qui doit rester ouvert | Avec OpenRGB 1.1 et ses appareils simulés seulement |
+
+### Écrans
+
+| Écran | Testé sur du vrai matériel |
+|---|---|
+| TRYX PANORAMA 240 | Oui : connexion et affichage. Même protocole que [TRYX-Control](https://github.com/SOGA05/TRYX-Control), qui a servi de base |
+| Watercooling Thermalright, Lian Li et Corsair à écran, ventilateurs Lian Li à écran, petits écrans USB Turing et compatibles | Pas encore par Prisme. Pilotes repris de [Cryo](https://github.com/finshgame3d-ship-it/cryo) |
+| Tout second écran reconnu par Windows | Pas encore |
+| NZXT Kraken | Reconnu, mais pas piloté |
+
+Les vidéos, et tout envoi vers un écran TRYX, demandent [ffmpeg](https://ffmpeg.org). Les images et les GIF s'affichent sans lui sur les autres écrans. Ferme le logiciel de la marque avant d'activer un écran.
+
+### OpenRGB
+
+Pour OpenRGB : ouvre-le, clique sur « Start Server » dans l'onglet « SDK Server », puis active « Appareils d'OpenRGB » dans l'onglet Appareils de Prisme. OpenRGB a sa propre consommation, qui s'ajoute à celle de Prisme.
+
+Prisme est jeune. Si ton matériel marche, ou ne marche pas, [dis-le](../../issues) : c'est comme ça que ce tableau grandit.
+
+**Un seul logiciel à la fois.** Si GIGABYTE Control Center, Wootility ou SignalRGB pilote les mêmes LED, les couleurs se battent.
+
+**Un clavier Wooting reste noir ?** Débranche-le et rebranche-le.
+
+## Écrire un effet
+
+La dernière ligne donne la couleur, calculée pour chaque LED :
+
+    d = length(x - cx, y - cy);
+    wave = 0.5 + 0.5 * sin(d * 20 - t * 4);
+    hsv(d + t * 0.1, 1, wave)
+
+`x` et `y` sont la position de la LED, `t` le temps, `bass` les basses, `key` la frappe. La liste complète est dans l'interface : calque « Script », « Aide du langage ».
+
+## Vie privée et sécurité
+
+- Aucun accès à Internet. La seule connexion possible va vers OpenRGB, sur ton propre PC, si tu l'actives.
+- Le son, l'écran et le clavier ne sont lus que si le profil actif s'en sert.
+- Les effets de frappe utilisent la position des touches, gardée 4 secondes en mémoire et jamais enregistrée.
+- Les pilotes de LED n'écrivent rien dans la mémoire permanente de tes appareils. Un écran TRYX range tes médias dans la sienne, car il fonctionne ainsi : Prisme n'y efface rien et ne touche jamais au micrologiciel.
+- Ni pilote noyau, ni droits administrateur.
+
+## Contribuer
+
+Bugs, idées, profils et nouveaux appareils : tout est expliqué dans [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence et remerciements
+
+[GPL-3.0 ou ultérieure](LICENSE). Les bibliothèques utilisées sont listées dans [LICENCES-TIERCES.txt](LICENCES-TIERCES.txt).
+
+Merci à [OpenRGB](https://openrgb.org) (GPL-2.0 ou ultérieure) et au [SDK de Wooting](https://github.com/WootingKb/wooting-rgb-sdk) (MPL-2.0), dont le code a permis de comprendre les protocoles. Les pilotes des écrans viennent de [Cryo](https://github.com/finshgame3d-ship-it/cryo) (GPL-3.0 ou ultérieure), et les numéros de champs des écrans TRYX de [Tryx-Linux-GUI](https://github.com/DXVSI/Tryx-Linux-GUI) (MIT). Prisme n'est affilié ni à eux, ni à Gigabyte, ni aux fabricants d'écrans.
