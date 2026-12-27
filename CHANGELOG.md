@@ -1,5 +1,10 @@
 # Historique
 
+## 0.5.0
+
+- **Sept effets de plus** : Météores, Marée lumineuse, Flux lumineux, Reflets d'eau, Empilement, Ressort et Orage. Il y en a maintenant 29.
+- **Clavier YUNZII AL80**, branché en USB. Avec son micrologiciel d'origine, il affiche une couleur pour toutes les touches ; avec le micrologiciel Vial de la communauté, chaque touche a la sienne. Prisme n'enregistre rien dans le clavier et lui rend son éclairage en partant.
+
 ## 0.4.0
 
 - **OpenRGB sans rien faire** : Prisme l'installe d'un clic, le lance et l'arrête avec lui. Plus besoin d'ouvrir OpenRGB à côté.

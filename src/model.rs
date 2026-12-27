@@ -22,7 +22,9 @@ choices!(Lang { Auto = "Automatique", Fr = "Français", En = "English", Es = "Es
 choices!(Effect {
     Solid = "Couleur unie", Gradient = "Dégradé", Breathing = "Respiration", Wave = "Vague",
     Radial = "Cercles", Spiral = "Spirale", Plasma = "Plasma", Aurora = "Aurore", Fire = "Feu",
-    Twinkle = "Étoiles", Rain = "Pluie", Comet = "Comète", Strobe = "Stroboscope",
+    Twinkle = "Étoiles", Rain = "Pluie", Comet = "Comète", Meteor = "Météores", Tide = "Marée lumineuse",
+    Stack = "Empilement", Water = "Reflets d'eau", Spring = "Ressort", Flow = "Flux lumineux", Storm = "Orage",
+    Strobe = "Stroboscope",
     KeyFade = "Touches lumineuses", Ripple = "Ondes de frappe", Heatmap = "Carte de chaleur",
     Spectrum = "Spectre audio", Pulse = "Pulsation audio", Ambient = "Ambiance écran",
     Gauge = "Jauge système", Paint = "Peinture par LED", Script = "Script",
@@ -66,6 +68,14 @@ impl Effect {
     pub fn uses_keys(self) -> bool {
         matches!(self, Effect::KeyFade | Effect::Ripple | Effect::Heatmap)
     }
+    pub fn has_angle(self) -> bool {
+        use Effect::*;
+        matches!(self, Gradient | Wave | Aurora | Comet | Gauge | Meteor | Tide | Stack | Spring | Flow)
+    }
+    pub fn has_scale(self) -> bool {
+        use Effect::*;
+        !matches!(self, Solid | Breathing | Strobe | Twinkle | KeyFade | Ripple | Heatmap | Spectrum | Ambient | Gauge | Paint | Spring | Storm)
+    }
     /// Libellés des deux réglages propres à l'effet (None = sans objet).
     pub fn params(self) -> [Option<&'static str>; 2] {
         match self {
@@ -76,6 +86,11 @@ impl Effect {
             Effect::Twinkle => [Some("Densité"), None],
             Effect::Rain => [Some("Densité"), Some("Traînée")],
             Effect::Comet => [Some("Longueur"), Some("Aller-retour")],
+            Effect::Meteor => [Some("Longueur"), Some("Scintillement")],
+            Effect::Tide => [Some("Longueur du dégradé"), Some("Reflux")],
+            Effect::Water => [Some("Éclat"), None],
+            Effect::Flow => [Some("Fond"), Some("Netteté")],
+            Effect::Storm => [Some("Fréquence"), Some("Fond")],
             Effect::Strobe => [Some("Durée allumée"), None],
             Effect::KeyFade => [Some("Durée"), Some("Étendue")],
             Effect::Ripple => [Some("Durée"), Some("Épaisseur")],
@@ -184,6 +199,31 @@ impl Layer {
                 l.p2 = 0.05;
             }
             Effect::Solid | Effect::Breathing | Effect::Strobe => l.palette = stops(&[(0.0, 0xff5a00)]),
+            Effect::Meteor => {
+                l.palette = stops(&[(0.0, 0xffffff), (0.25, 0x5cc8ff), (1.0, 0x1b2cff)]);
+                (l.speed, l.fit) = (0.45, true);
+            }
+            Effect::Tide => {
+                l.palette = stops(&[(0.0, 0x12d873), (0.5, 0x0a14f0), (1.0, 0x5cff00)]);
+                (l.speed, l.fit) = (0.35, true);
+            }
+            Effect::Stack => {
+                l.palette = stops(&[(0.0, 0xff2d78), (1.0, 0x00d5ff)]);
+                (l.speed, l.fit) = (0.6, true);
+            }
+            Effect::Water => l.palette = stops(&[(0.0, 0x001a4d), (0.5, 0x0077d6), (0.8, 0x19d3e6), (1.0, 0xe8ffff)]),
+            Effect::Spring => {
+                l.palette = stops(&[(0.0, 0x00e08a), (0.6, 0xffe14d), (1.0, 0xff4d2e)]);
+                l.fit = true;
+            }
+            Effect::Flow => {
+                l.palette = stops(&[(0.0, 0x7a1cff), (0.5, 0xff3fa4), (1.0, 0x7a1cff)]);
+                l.p1 = 0.12;
+            }
+            Effect::Storm => {
+                l.palette = stops(&[(0.0, 0x1e3cb8), (1.0, 0xf0f5ff)]);
+                (l.p1, l.p2, l.speed) = (0.35, 0.5, 1.0);
+            }
             Effect::Radial => l.p2 = 0.0,
             Effect::Ambient => l.p1 = 0.6,
             _ => {}
@@ -361,7 +401,7 @@ impl ZoneCfg {
             Some(e) if e.cols > 0 => Kind::Matrix,
             Some(e) if self.leds > 1 || e.resizable() => Kind::Strip,
             Some(_) => Kind::Single,
-            None if id == "kb" => Kind::Keyboard,
+            None if matches!(id, "kb" | AL80) => Kind::Keyboard,
             None if ZONES.iter().any(|z| z.0 == id && z.2) => Kind::Strip,
             None => Kind::Single,
         }
@@ -383,9 +423,15 @@ impl Default for ZoneCfg {
     }
 }
 
+pub const AL80: &str = "al80";
+/// Zone pilotée par le contrôleur de la carte mère Gigabyte.
+pub fn on_board(id: &str) -> bool {
+    ZONES.iter().any(|z| z.0 == id) && !matches!(id, "kb" | AL80)
+}
 /// (id, nom, adressable)
 pub const ZONES: &[(&str, &str, bool)] = &[
     ("kb", "Wooting 80HE", false),
+    (AL80, "YUNZII AL80", false),
     ("dled1", "Bande D_LED1", true),
     ("dled2", "Bande D_LED2", true),
     ("ledc1", "Connecteur LED_C1", false),
@@ -398,13 +444,15 @@ pub const MAX_EXT_LEDS: u32 = 1024;
 fn default_zone(id: &str) -> ZoneCfg {
     let (x, y, w, h, leds) = match id {
         "kb" => (0.02, 0.32, 0.72, 0.26, 1),
+        AL80 => (0.02, 0.32, 0.67, 0.26, 1),
         "dled1" => (0.02, 0.05, 0.45, 0.04, 30),
         "dled2" => (0.02, 0.15, 0.45, 0.04, 30),
         "ledc1" => (0.55, 0.05, 0.08, 0.08, 1),
         "ledc2" => (0.67, 0.05, 0.08, 0.08, 1),
         _ => (0.82, 0.05, 0.12, 0.12, 1),
     };
-    ZoneCfg { x, y, w, h, leds, ..Default::default() }
+    // ajouté après coup : ne doit pas apparaître chez ceux qui ne l'ont pas
+    ZoneCfg { x, y, w, h, leds, enabled: id != AL80, ..Default::default() }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -574,6 +622,17 @@ impl Config {
     /// Prises ARGB dont l'utilisateur a changé le nombre de LED.
     pub fn resized(&self) -> Vec<(String, u32)> {
         self.zones.iter().filter(|(_, z)| z.ext.as_ref().is_some_and(|e| e.resizable() && e.size != z.leds)).map(|(k, z)| (k.clone(), z.leds)).collect()
+    }
+    /// Écarte une zone qu'on vient d'allumer si elle en recouvre une autre.
+    pub fn settle(&mut self, id: &str) {
+        let Some(mut z) = self.zones.get(id).cloned() else { return };
+        if self.zones.iter().any(|(k, o)| k != id && o.enabled && o.overlaps(&z)) {
+            z.enabled = false;
+            self.zones.insert(id.into(), z.clone());
+            self.place(&mut z);
+            z.enabled = true;
+            self.zones.insert(id.into(), z);
+        }
     }
     /// Pose la zone au premier emplacement libre de la scène, en la réduisant s'il le faut.
     fn place(&self, z: &mut ZoneCfg) {

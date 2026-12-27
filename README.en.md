@@ -31,7 +31,7 @@ You don't have to take my word for it: Prisme shows its own cost live, at the bo
 
 ## What it does
 
-- **22 effects** to stack in layers, with 8 blending modes: waves, fire, aurora, rain, audio spectrum, screen ambience, key ripples...
+- **29 effects** to stack in layers, with 8 blending modes: waves, fire, aurora, rain, audio spectrum, screen ambience, key ripples...
 - **Everything is adjustable**: palettes, speed, scale, angle, center, lit zones.
 - **Key by key**: paint each key or LED, or give a device its own effect.
 - **Reacts** to sound, screen, keys, processor, graphics card and its temperature.
@@ -56,6 +56,7 @@ Download the installer (`Prisme-...-installateur.exe`) from [Releases](../../rel
 | Device | How | Tested on real hardware |
 |---|---|---|
 | Wooting 80HE | Direct, key by key | Yes |
+| YUNZII AL80, over USB | Direct. One color for the whole keyboard; key by key with the community Vial firmware | No, only with a simulated keyboard |
 | Gigabyte motherboards with the ITE 5702 controller | Direct: D_LED1, D_LED2, LED_C1, LED_C2, LED_CPU | Yes, B550M AORUS ELITE |
 | Everything [OpenRGB](https://openrgb.org) handles: other motherboards (MSI, ASUS, ASRock...), graphics cards, memory, fans, mice, other keyboards | Through OpenRGB, which Prisme installs and runs itself | Only with OpenRGB 1.1 and its simulated devices |
 
@@ -114,4 +115,4 @@ Bugs, ideas, profiles and new devices are all welcome, in English too. The guide
 
 [GPL-3.0 or later](LICENSE). The libraries used are listed in [LICENCES-TIERCES.txt](LICENCES-TIERCES.txt).
 
-Thanks to [OpenRGB](https://openrgb.org) (GPL-2.0 or later) and the [Wooting SDK](https://github.com/WootingKb/wooting-rgb-sdk) (MPL-2.0), whose code helped understand the protocols. The screen drivers come from [Cryo](https://github.com/finshgame3d-ship-it/cryo) (GPL-3.0 or later), and the TRYX screen field numbers from [Tryx-Linux-GUI](https://github.com/DXVSI/Tryx-Linux-GUI) (MIT). The list of RGB apps to watch owes a lot to [Hypercolor](https://github.com/hyperb1iss/hypercolor) (Apache-2.0) and [Tune Center](https://github.com/Atimaniac/tune-center) (GPL-3.0). Prisme is not affiliated with them, with Gigabyte, or with the screen makers.
+Thanks to [OpenRGB](https://openrgb.org) (GPL-2.0 or later) and the [Wooting SDK](https://github.com/WootingKb/wooting-rgb-sdk) (MPL-2.0), whose code helped understand the protocols. The screen drivers come from [Cryo](https://github.com/finshgame3d-ship-it/cryo) (GPL-3.0 or later), and the TRYX screen field numbers from [Tryx-Linux-GUI](https://github.com/DXVSI/Tryx-Linux-GUI) (MIT). The AL80 commands and LED map come from [al80-lcd](https://github.com/snackdriven/al80-lcd) (MIT), [QMK](https://github.com/qmk/qmk_firmware) and [vial-qmk](https://github.com/vial-kb/vial-qmk) (GPL-2.0 or later). The list of RGB apps to watch owes a lot to [Hypercolor](https://github.com/hyperb1iss/hypercolor) (Apache-2.0) and [Tune Center](https://github.com/Atimaniac/tune-center) (GPL-3.0). Prisme is not affiliated with them, with Gigabyte, or with the screen makers.

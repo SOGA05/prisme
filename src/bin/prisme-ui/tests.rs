@@ -33,7 +33,7 @@ fn build_kept(size: Vec2, any_text: bool, kept: shots::Textures, edit: impl FnOn
             // jouer le rôle du moteur : une image arc-en-ciel et un état « tout est branché »
             let t = ui.input(|i| i.time) as f32;
             let frame: Vec<Rgb> = app.leds.iter().map(|l| expr::hsv(l.x + t * 0.2, 0.9, 1.0).map(|v| (v * 255.0) as u8)).collect();
-            app.ipc.put_status(Status { kb: 1, mobo: 1, fps: 30.0, cpu: 0.0003, mem: 2_400_000, ..Default::default() }, &frame);
+            app.ipc.put_status(Status { kb: 1, mobo: 1, al80: 2, fps: 30.0, cpu: 0.0003, mem: 2_400_000, ..Default::default() }, &frame);
             app.draw(ui);
         },
         app,
@@ -551,7 +551,7 @@ fn captures() {
         s.spawn(|| shot("aucun", "", std, false, &|a| a.screens.found.clear()));
         s.spawn(|| shot("sans-appareil", "", vec2(1020.0, 660.0), false, &|a| {
             a.tab = Tab::Devices;
-            a.found = (false, false);
+            a.found = Default::default();
             a.cfg.zones.values_mut().for_each(|z| z.enabled = false);
             a.cfg.openrgb = true;
             a.leds.clear();
@@ -570,6 +570,12 @@ fn captures() {
                 o.leds.insert(format!("kb:{k}"), OwnLed { color: [255, 42, 26], mode: LedMode::Fixed });
             }
         }));
+        s.spawn(|| shot("al80", "", std, false, &|a| {
+            a.tab = Tab::Devices;
+            a.cfg.zones.get_mut("kb").unwrap().enabled = false;
+            a.cfg.zones.get_mut(AL80).unwrap().enabled = true;
+            a.leds = layout::build(&a.cfg);
+        }));
         s.spawn(|| shot("bande", "", vec2(1020.0, 660.0), false, &|a| {
             a.tab = Tab::Devices;
             a.open_solo("dled1");
@@ -578,7 +584,7 @@ fn captures() {
         }));
         s.spawn(|| shot("prise", "", std, false, &|a| {
             a.tab = Tab::Devices;
-            a.found = (false, false);
+            a.found = Default::default();
             a.cfg.zones.values_mut().for_each(|z| z.enabled = false);
             a.cfg.openrgb = true;
             a.cfg.zones.insert("orgb:C:0".into(), header(0));
@@ -803,7 +809,7 @@ fn tout_est_traduit() {
         let french = &runs[0].1;
         assert!(french.len() > 150, "{}", french.len());
         // un texte identique au français n'est normal que si le tableau le dit, ou si c'est un nom propre
-        let proper = ["MSI", "Razer", "iCUE", "Prisme", "Wooting", "OpenRGB", "TRYX", "D_LED", "LED_", "ISO", "ANSI", "X1", "X2", "sni", "http", "Français", " ms", "AZERTY", "NZXT", "Kraken", "Thermalright 480", "Petit écran", "Alt", "Esc", "Mode", "Pause", "Tab", "Win"];
+        let proper = ["MSI", "Razer", "iCUE", "YUNZII", "Prisme", "Wooting", "OpenRGB", "TRYX", "D_LED", "LED_", "ISO", "ANSI", "X1", "X2", "sni", "http", "Français", " ms", "AZERTY", "NZXT", "Kraken", "Thermalright 480", "Petit écran", "Alt", "Esc", "Mode", "Pause", "Tab", "Win"];
         let mut bad = vec![];
         for (l, texts) in &runs[1..] {
             lang::set(*l);

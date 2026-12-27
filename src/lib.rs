@@ -11,5 +11,6 @@ pub mod openrgb;
 pub mod render;
 pub mod screens;
 pub mod win;
+pub mod al80;
 pub mod rivals;
 pub mod server;

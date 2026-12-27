@@ -72,7 +72,7 @@ struct App {
     step: bool,
     autostart: bool,
     /// Matériel piloté directement et branché : (clavier, carte mère).
-    found: (bool, bool),
+    found: devices::Detected,
     apps: Vec<String>,
     script_err: (String, Option<String>),
     started: Instant,
@@ -103,7 +103,7 @@ impl App {
             lang: cfg.lang, leds: layout::build(&cfg), ipc, live, cfg, seq, status: None, frame: vec![], tab: Tab::Layer, sel: 0, stop: 0,
             brush: [255, 90, 0], brush_mode: LedMode::Fixed, solo: None, zoomed: String::new(), others: Default::default(), install: Default::default(), drag_zone: None, rename: None, import: None, pick: None, toast: None, undo: vec![], redo: vec![],
             changed_at: Instant::now(), step: true, autostart: live && win::autostart(),
-            found: if live { devices::detected() } else { (true, true) }, apps: vec![], script_err: Default::default(),
+            found: if live { devices::detected() } else { devices::Detected::ALL }, apps: vec![], script_err: Default::default(),
             started: Instant::now(), born: Instant::now(), light: Light::default(), previews: Default::default(),
             ids: vec![], ids_of: String::new(), next_id: 0, lift: None, screens: screens::View::new(board), scene: Rect::ZERO,
         }
@@ -275,7 +275,7 @@ impl App {
         if s.off > 0 {
             return Some(tr(["Éteint : session verrouillée", "Éteint : PC inactif"][(s.off as usize - 1).min(1)]).into());
         }
-        [(s.kb, used(&|k| k == "kb"), "Clavier introuvable"), (s.mobo, used(&|k| k != "kb" && !k.starts_with(EXT)), "Carte mère introuvable"), (s.orgb, self.cfg.openrgb, if Phase::from(s.server) == Phase::Starting { "Recherche de ton matériel..." } else { "OpenRGB n'est pas prêt" })]
+        [(s.kb, used(&|k| k == "kb"), "Clavier introuvable"), (s.al80, used(&|k| k == AL80), "Clavier introuvable"), (s.mobo, used(&on_board), "Carte mère introuvable"), (s.orgb, self.cfg.openrgb, if Phase::from(s.server) == Phase::Starting { "Recherche de ton matériel..." } else { "OpenRGB n'est pas prêt" })]
             .into_iter().find(|a| a.1 && a.0 == 0).map(|a| tr(a.2).into())
     }
 

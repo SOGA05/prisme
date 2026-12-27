@@ -3,7 +3,7 @@
 //! Deux logiciels sur les mêmes LED se battent, et OpenRGB peut alors ne voir aucun appareil.
 //! Noms de programmes et de services : catalogue de Hypercolor (Apache-2.0, github.com/hyperb1iss/hypercolor)
 //! et liste de Tune Center (GPL-3.0, github.com/Atimaniac/tune-center).
-use crate::model::Config;
+use crate::model::{on_board, Config};
 use std::time::{Duration, Instant};
 use windows::core::{BOOL, HSTRING, PWSTR};
 use windows::Win32::Foundation::*;
@@ -68,7 +68,7 @@ pub const RIVALS: &[Rival] = rivals![
 impl Rival {
     /// Ce logiciel gêne-t-il le matériel que Prisme éclaire avec cette configuration ?
     fn matters(&self, c: &Config) -> bool {
-        let direct = |kb: bool| c.zones.iter().any(|(k, z)| z.enabled && z.ext.is_none() && (k == "kb") == kb);
+        let direct = |kb: bool| c.zones.iter().any(|(k, z)| z.enabled && if kb { k == "kb" } else { on_board(k) });
         match self.scope {
             Scope::All => true,
             Scope::Keyboard => direct(true),

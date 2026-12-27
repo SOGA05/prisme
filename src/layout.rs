@@ -70,6 +70,49 @@ pub fn keys(iso: bool) -> Vec<(u8, u8, f32, f32, &'static str)> {
     k
 }
 
+/// (index de la LED, rangée, x, largeur, touche physique, libellé), en unités de touche.
+pub type Al80Key = (u16, u8, f32, f32, Option<u16>, &'static str);
+/// YUNZII AL80, ANSI, 75 %.
+/// Ordre des LED : `keyboard.json` de github.com/snackdriven/al80-lcd (MIT).
+pub fn al80_keys(iso: bool) -> Vec<Al80Key> {
+    let us = keys(false);
+    let mut out = vec![];
+    let mut row = |r: u8, x: f32, l: &[(f32, i32)]| {
+        let mut x = x;
+        for &(w, c) in l {
+            // LED 76 à 78 : témoins sans touche, entre Ctrl et ←
+            let led = out.len() as u16 + if r == 5 && x > 12.9 { 3 } else { 0 };
+            let (key, label) = match c {
+                -1 => (None, "Pg↑"),
+                -2 => (None, "Pg↓"),
+                -3 => (None, "Fn"),
+                -4 => (None, "Ctrl"),
+                21.. => (Some(2 * 21 + 15), "Suppr"),
+                _ => {
+                    let label = us.iter().find(|k| (k.0, k.1 as i32) == (r, c)).map_or("", |k| k.4);
+                    // la même touche porte un autre numéro quand Windows est réglé sur un clavier ISO
+                    let hw = if iso && (r, c) == (2, 14) { 3 * 21 + 12 } else { r as u16 * 21 + c as u16 };
+                    (Some(hw), label)
+                }
+            };
+            out.push((led, r, x, w, key, label));
+            x += w;
+            if r == 0 && matches!(c, 0 | 4 | 8 | 13) || (r == 5 && c == -4) {
+                x += if r == 5 { 0.5 } else { 0.25 };
+            }
+        }
+    };
+    let one = |a: i32, b: i32| (a..=b).map(|c| (1.0, c));
+    let with = |a: &[(f32, i32)], m: &mut dyn Iterator<Item = (f32, i32)>, b: &[(f32, i32)]| a.iter().copied().chain(m).chain(b.iter().copied()).collect::<Vec<_>>();
+    row(0, 0.0, &with(&[(1.0, 0)], &mut one(1, 8).chain(one(10, 13)), &[(1.0, 21)]));
+    row(1, 0.0, &with(&[], &mut one(0, 12), &[(2.0, 14), (1.0, -1)]));
+    row(2, 0.0, &with(&[(1.5, 0)], &mut one(1, 12), &[(1.5, 14), (1.0, -2)]));
+    row(3, 0.0, &with(&[(1.75, 0)], &mut one(1, 11), &[(2.25, 14)]));
+    row(4, 0.0, &with(&[(2.25, 0)], &mut one(2, 11), &[(1.75, 14), (1.0, 15)]));
+    row(5, 0.0, &[(1.25, 0), (1.25, 1), (1.25, 2), (6.25, 6), (1.25, -3), (1.25, -4), (1.0, 14), (1.0, 15), (1.0, 16)]);
+    out
+}
+
 pub fn build(cfg: &Config) -> Vec<Led> {
     let mut out = vec![];
     let names = keys(cfg.iso);
@@ -87,6 +130,12 @@ pub fn build(cfg: &Config) -> Vec<Led> {
             out.push(Led { id: format!("{id}:{led}"), zid: zid.clone(), kind, zone: zi, x: z.x + u * z.w, y: z.y + v * z.h, u, v, w: w * z.w, h: h * z.h, hw, key, label });
         };
         match kind {
+            Kind::Keyboard if id == AL80 => {
+                for (led, r, x, w, key, label) in al80_keys(cfg.iso) {
+                    let y = if r == 0 { 0.0 } else { r as f32 + 0.25 };
+                    push(led.to_string(), [(x + w / 2.0) / 16.0, (y + 0.5) / UH, w / 16.0, 1.0 / UH], led, key, label);
+                }
+            }
             Kind::Keyboard => {
                 for (r, c, x, w, label) in keys(cfg.iso) {
                     let y = if r == 0 { 0.0 } else { r as f32 + 0.25 };
@@ -225,6 +274,32 @@ mod tests {
         }
     }
     #[test]
+    fn touches_al80() {
+        for iso in [true, false] {
+            let k = al80_keys(iso);
+            let leds: Vec<u16> = k.iter().map(|k| k.0).collect();
+            assert_eq!(leds, (0..76).chain(79..82).collect::<Vec<_>>(), "ordre du micrologiciel");
+            // rangées pleines, sans chevauchement
+            for r in 0..6 {
+                let row: Vec<_> = k.iter().filter(|k| k.1 == r).collect();
+                assert!(row.windows(2).all(|w| w[0].2 + w[0].3 <= w[1].2 + 1e-4), "rangée {r}");
+                let end = row.last().map(|k| k.2 + k.3).unwrap();
+                assert!((end - [15.0, 16.0, 16.0, 15.0, 15.0, 16.0][r as usize]).abs() < 1e-4, "rangée {r} : {end}");
+            }
+            let at = |code, e0| { let h = scancode_to_hw(code, e0, iso); k.iter().find(|k| k.4 == h && h.is_some()).map(|k| k.0) };
+            // Échap, A (US), Entrée, ↑, espace, →, Suppr, barre oblique inversée
+            let want = [(0x01, false, 0), (0x1e, false, 45), (0x1c, false, 56), (0x48, true, 69), (0x39, false, 73), (0x4d, true, 81), (0x53, true, 13), (0x2b, false, 42)];
+            for (c, e0, led) in want {
+                assert_eq!(at(c, e0), Some(led), "code {c:x}");
+            }
+            let mut keys: Vec<_> = k.iter().filter_map(|k| k.4).collect();
+            keys.sort();
+            let n = keys.len();
+            keys.dedup();
+            assert_eq!(keys.len(), n, "touche en double");
+        }
+    }
+    #[test]
     fn scancodes_vers_touches_existantes() {
         for iso in [true, false] {
             let hw: HashSet<u16> = keys(iso).iter().map(|k| k.0 as u16 * 21 + k.1 as u16).collect();
@@ -259,8 +334,8 @@ mod tests {
         assert_eq!(k, [(0, Some(0)), (1, None), (2, Some(63)), (3, Some(84))]);
         assert!(build(&Config { openrgb: false, ..c.clone() }).iter().all(|l| l.kind != Kind::Matrix));
         // chaque nouvelle zone reçoit une place libre
-        for a in c.zones.values() {
-            assert_eq!(c.zones.values().filter(|b| a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).count(), 1, "{a:?}");
+        for a in c.zones.values().filter(|a| a.enabled) {
+            assert_eq!(c.zones.values().filter(|b| b.enabled && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).count(), 1, "{a:?}");
         }
     }
     #[test]

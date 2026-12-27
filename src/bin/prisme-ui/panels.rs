@@ -14,7 +14,8 @@ pub const FAMILIES: &[(&str, &[Effect])] = &[
     ("Couleurs", &[Effect::Solid, Effect::Gradient, Effect::Breathing, Effect::Paint]),
     ("Mouvement", &[
         Effect::Wave, Effect::Aurora, Effect::Plasma, Effect::Fire, Effect::Spiral, Effect::Radial,
-        Effect::Comet, Effect::Rain, Effect::Twinkle, Effect::Strobe,
+        Effect::Comet, Effect::Meteor, Effect::Tide, Effect::Flow, Effect::Water, Effect::Stack, Effect::Spring,
+        Effect::Rain, Effect::Storm, Effect::Twinkle, Effect::Strobe,
     ]),
     ("Réagit à tes touches", &[Effect::KeyFade, Effect::Ripple, Effect::Heatmap]),
     ("Réagit au son, à l'écran et au PC", &[Effect::Spectrum, Effect::Pulse, Effect::Ambient, Effect::Gauge]),
@@ -170,7 +171,8 @@ impl App {
         let used = |f: &dyn Fn(&str) -> bool| self.cfg.lit().any(|(k, _)| f(k));
         for (n, ok, used) in [
             ("Wooting 80HE", s.kb, used(&|k| k == "kb")),
-            ("Carte mère", s.mobo, used(&|k| k != "kb" && !k.starts_with(EXT))),
+            ("YUNZII AL80", s.al80, used(&|k| k == AL80)),
+            ("Carte mère", s.mobo, used(&on_board)),
             ("OpenRGB", s.orgb, self.cfg.openrgb),
         ] {
             if used {
@@ -419,8 +421,7 @@ impl App {
             }
 
             let speed = !e.is_static() && !matches!(e, Effect::KeyFade | Effect::Heatmap | Effect::Spectrum | Effect::Pulse | Effect::Ambient | Effect::Gauge);
-            let scale = !matches!(e, Effect::Solid | Effect::Breathing | Effect::Strobe | Effect::Twinkle | Effect::KeyFade | Effect::Ripple | Effect::Heatmap | Effect::Spectrum | Effect::Ambient | Effect::Gauge | Effect::Paint);
-            let angle = matches!(e, Effect::Gradient | Effect::Wave | Effect::Aurora | Effect::Comet | Effect::Gauge);
+            let (scale, angle) = (e.has_scale(), e.has_angle());
             let ps = e.params();
             let script = e == Effect::Script;
             if speed {
@@ -507,13 +508,18 @@ impl App {
             return self.own_panel(ui);
         }
         let online = self.status.is_some_and(|s| s.orgb != 0);
-        let seen = |id: &str| if id == "kb" { self.found.0 } else { self.found.1 };
+        let found = self.found;
+        let seen = |id: &str| found.has(id);
         let (shown, hidden): (Vec<_>, Vec<_>) =
             self.cfg.zone_ids().into_iter().partition(|id| self.cfg.zones[id].ext.is_some() || self.cfg.zones[id].enabled || seen(id));
         let mut forget = None;
         for id in &shown {
             let (gone, open) = card(ui, |ui| {
+                let was = self.cfg.zones[id].enabled;
                 let gone = self.zone(ui, id, online);
+                if id == AL80 && !was && self.cfg.zones[id].enabled {
+                    self.cfg.settle(id);
+                }
                 let open = self.cfg.zones[id].enabled && self.cfg.zones[id].leds > 0 && ui.button(tr("Personnaliser")).clicked();
                 (gone, open)
             });
@@ -571,6 +577,9 @@ impl App {
                     ui.label(RichText::new(tr("Indique combien de LED sont branchées sur cette prise. C'est souvent écrit dans la notice du ventilateur ou de la bande.")).color(WARN).size(13.0));
                 }
             }
+            if id == AL80 && self.status.is_some_and(|s| s.al80 == 2) {
+                hint(ui, "Avec son logiciel interne d'origine, ce clavier n'accepte qu'une couleur pour toutes les touches : elle suit le centre de l'effet.");
+            }
             pct(ui, "Luminosité", &mut z.brightness);
             fold(ui, "Régler", |ui| {
                 if kind == Kind::Strip {
@@ -579,7 +588,7 @@ impl App {
                     }
                     toggle(ui, &mut z.reverse, "Sens inversé");
                 }
-                if kind == Kind::Keyboard {
+                if id == "kb" {
                     row(ui, "Disposition", |ui| tabs(ui, "iso", &mut self.cfg.iso, &[(true, "ISO"), (false, "ANSI")], FIELD_W));
                 }
                 slide(ui, "Gamma", &mut z.gamma, 0.5..=3.0, 1.0, "");

@@ -1,6 +1,7 @@
 //! Moteur Prisme : processus discret de la zone de notification, sans interface.
 #![windows_subsystem = "windows"]
-use prisme::devices::{detected, split, Mobo, Split, Wooting, Worker};
+use prisme::al80::{self, Al80};
+use prisme::devices::{detected, split, Detected, Mobo, Split, Wooting, Worker};
 use prisme::inputs::{self, AudioData, Sensors, Source};
 use prisme::ipc::{self, Ipc, Status};
 use prisme::layout::{self, scancode_to_hw};
@@ -74,6 +75,8 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
     let timer = unsafe { CreateWaitableTimerExW(None, PCWSTR::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0) }.unwrap_or_default();
     let mut kb = Worker::<Wooting>::start("clavier");
     let mut mobo = Worker::<Mobo>::start("carte-mere");
+    // ce fil n'existe que si l'AL80 est allumé
+    let mut al: Option<Worker<Al80>> = None;
     // ce fil n'existe que si l'utilisateur active OpenRGB
     let mut orgb: Option<Worker<OpenRgb>> = None;
     let mut server = Server::default();
@@ -275,7 +278,14 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
             ema_us += (t.elapsed().as_secs_f32() * 1e6 - ema_us) * 0.05;
             frames += 1;
         }
-        let Split { kb: k, mobo: m, ext } = split(&r.leds, &out);
+        if al80::single() && al.as_ref().is_some_and(|a| a.connected()) {
+            al80::flatten(&r.leds, &mut out);
+        }
+        let Split { kb: k, al80: y, mobo: m, ext } = split(&r.leds, &out);
+        match y {
+            Some(y) => al.get_or_insert_with(|| Worker::start("al80")).frame(Some(y)),
+            None => al = None,
+        }
         kb.frame(k);
         mobo.frame(m);
         if let Some(o) = &mut orgb {
@@ -304,6 +314,7 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
                     cpu: load, mem: cost.1, running: running as u32, off,
                     signals: [g(Signal::Volume), g(Signal::Bass), g(Signal::Mid), g(Signal::Treble), g(Signal::Cpu), g(Signal::Ram), g(Signal::Gpu), g(Signal::GpuTemp)],
                     server: server.phase() as u32,
+                    al80: if !al.as_ref().is_some_and(|a| a.connected()) { 0 } else if al80::single() { 2 } else { 1 },
                     tick: 0,
                 },
                 &out,
@@ -545,11 +556,12 @@ fn main() -> windows::core::Result<()> {
     let mut cfg = Config::load();
     if first {
         // premier lancement : n'afficher que ce qui est vraiment branché
-        let (k, m) = detected();
+        let d = detected();
         for (id, z) in cfg.zones.iter_mut() {
-            z.enabled = if id == "kb" { k } else { m };
+            z.enabled = d.has(id);
         }
-        cfg.openrgb = !k && !m;
+        cfg.settle(AL80);
+        cfg.openrgb = d == Detected::default();
     }
     unsafe {
         ResetEvent(ipc.quit)?;

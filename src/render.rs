@@ -302,6 +302,9 @@ impl Renderer {
             let along = dx * cos + dy * sin;
             let dist = dx.hypot(dy);
             let id = i as u32;
+            // avancée le long de l'effet, de 0 à 1, et écart à cette ligne
+            let q = (x - 0.5) * cos + (y - PLANE_H / 2.0) * sin + 0.5;
+            let across = (y - PLANE_H / 2.0) * cos - (x - 0.5) * sin;
             let flat = matches!(d.kind, Kind::Strip | Kind::Single);
 
             let (c, a): (V, f32) = match l.effect {
@@ -360,6 +363,79 @@ impl Renderer {
                     };
                     let a = if (0.0..len).contains(&behind) { (1.0 - behind / len).powi(2) } else if behind < 0.0 { smooth(-0.04, 0.0, behind) } else { 0.0 };
                     (r.pal((behind / len).max(0.0) + shift), a)
+                }
+                Effect::Meteor => {
+                    let len = 0.08 + l.p1 * 0.8;
+                    let n = (scale * 2.0).round().clamp(1.0, 12.0) as u32;
+                    // plusieurs couloirs sur un clavier, un seul sur une bande
+                    let lane = if flat { 0 } else { ((across / PLANE_H + 0.5) * 6.0).floor() as i32 as u32 };
+                    let (mut best, mut col) = (0.0f32, [0.0; 3]);
+                    for m in 0..n {
+                        let seed = m.wrapping_mul(7919) ^ lane.wrapping_mul(104_729);
+                        let t = ph * (0.6 + hash(seed) * 0.8) + hash(seed ^ 0x5bd1) + m as f32 / n as f32;
+                        let b = t.rem_euclid(1.0) * (1.0 + len) - q;
+                        let a = if (0.0..len).contains(&b) {
+                            // la traînée s'éteint LED par LED, irrégulièrement
+                            let k = b / len;
+                            let spark = hash(id.wrapping_mul(31) ^ ((ph * 14.0).floor() as i32 as u32).wrapping_mul(131));
+                            (1.0 - k).powf(1.6) * (1.0 - l.p2 * smooth(0.05, 0.4, k) * spark)
+                        } else if b < 0.0 { smooth(-0.03, 0.0, b) } else { 0.0 };
+                        if a > best {
+                            (best, col) = (a, r.pal((b / len).max(0.0) + shift));
+                        }
+                    }
+                    (col, best)
+                }
+                Effect::Tide => {
+                    // la mer monte puis se retire ; l'écume éclaire le front
+                    let turns = scale / (0.25 + l.p1 * 1.5);
+                    let level = lerp(1.0 - l.p2 * 0.9, 1.15, 0.5 - 0.5 * (ph * TAU).cos());
+                    let foam = 0.55 * (-((level - 0.05 - q) / 0.05).powi(2)).exp();
+                    (mix(r.cyc(q * turns - ph + shift), [1.0; 3], foam), smooth(0.0, 0.14, level - q))
+                }
+                Effect::Stack => {
+                    let n = (scale * 10.0).round().clamp(3.0, 40.0) as i32;
+                    let cell = ((q * n as f32).floor() as i32).clamp(0, n - 1);
+                    let total = n * (n + 1) / 2;
+                    let hold = n + 2;
+                    // chaque bloc traverse la bande jusqu'à la pile
+                    let mut s = (ph * 0.125).rem_euclid(1.0) * (total + hold) as f32;
+                    let mut k = 0;
+                    while k < n && s >= (n - k) as f32 {
+                        s -= (n - k) as f32;
+                        k += 1;
+                    }
+                    let on = cell >= n - k || (k < n && cell == s as i32);
+                    let end = if k == n { 1.0 - smooth(hold as f32 * 0.4, hold as f32, s) } else { 1.0 };
+                    (r.pal(cell as f32 / (n - 1) as f32 + shift), if on { end } else { 0.0 })
+                }
+                Effect::Water => {
+                    let (a, b) = (x * 9.0 * scale, y * 9.0 * scale);
+                    let n = noise(a + ph * 1.5, b + ph) * 0.5 + noise(a * 1.7 - ph, b * 1.7 + 30.0 + ph * 1.5) * 0.5;
+                    let glint = (1.0 - (2.0 * n - 1.0).abs()).powf(6.0);
+                    (r.pal(smooth(0.2, 0.8, noise(a * 0.5 - ph, b * 0.5 + 70.0)) * 0.6 + glint * l.p1 * 0.7 + shift), 1.0)
+                }
+                Effect::Spring => {
+                    // oscillation amortie, dans un sens puis dans l'autre
+                    let f = ph.fract();
+                    let len = 1.0 - (-4.0 * f).exp() * (f * TAU * 3.0).cos();
+                    let len = len.max(0.02) * 0.72 * (1.0 - smooth(0.88, 1.0, f));
+                    let q = if (ph.floor() as i32) % 2 == 0 { q } else { 1.0 - q };
+                    (r.pal(q / len.max(0.01) + shift), smooth(-0.02, 0.04, len - q))
+                }
+                Effect::Flow => {
+                    let k = 0.5 + 0.5 * ((q * scale * 1.5 - ph) * TAU).cos();
+                    (r.cyc(q * 0.5 * scale - ph * 0.25 + shift), lerp(l.p1, 1.0, k.powf(1.0 + l.p2 * 5.0)))
+                }
+                Effect::Storm => {
+                    let slot = ph.floor() as i32 as u32;
+                    let f = ph.fract();
+                    // un éclair : deux ou trois décharges qui faiblissent
+                    let hit = hash(slot.wrapping_mul(131)) < 0.1 + l.p1 * 0.9;
+                    let near = 1.0 - 0.8 * smooth(0.1, 0.6, (x - hash(slot ^ 0x5bd1)).abs());
+                    let flash = if hit { (-3.5 * f).exp() * (0.4 + 0.6 * hash(slot.wrapping_mul(7919) ^ (f * 18.0) as u32)) * near } else { 0.0 };
+                    let cloud = l.p2 * (0.4 + 0.6 * noise(x * 5.0 + ph * 0.25, y * 5.0));
+                    (r.pal(flash * 1.4 + shift), (flash * 1.8).max(cloud))
                 }
                 Effect::Strobe => (r.pal((ph.floor() * 0.37).fract()), (ph.rem_euclid(1.0) < l.p1) as u8 as f32),
                 Effect::KeyFade | Effect::Ripple => {

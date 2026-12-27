@@ -1,5 +1,6 @@
 //! OpenRGB géré par Prisme : installé à la demande, lancé sans fenêtre, arrêté avec le moteur.
 //! Si l'utilisateur a déjà le sien ouvert, Prisme s'en sert et n'en lance pas un second.
+use crate::devices::{detected, Detected};
 use crate::rivals;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
@@ -151,7 +152,7 @@ impl Server {
         c.args(["--server", "--noautoconnect"]).current_dir(exe.parent().unwrap()).creation_flags(NO_WINDOW).stdout(Stdio::null()).stderr(Stdio::null());
         if own {
             let dir = home().join("config");
-            skip_known(&dir, crate::devices::detected());
+            skip_known(&dir, detected());
             c.arg("--config").arg(dir);
         }
         match c.spawn() {
@@ -173,7 +174,7 @@ impl Drop for Server {
 }
 
 /// Le matériel que Prisme pilote en direct est caché à OpenRGB : ils ne se le disputent jamais.
-fn skip_known(dir: &Path, (kb, board): (bool, bool)) {
+fn skip_known(dir: &Path, d: Detected) {
     use serde_json::{json, Value};
     let file = dir.join("OpenRGB.json");
     let mut v: Value = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}));
@@ -187,7 +188,7 @@ fn skip_known(dir: &Path, (kb, board): (bool, bool)) {
         if !v[part][inner].is_object() {
             v[part][inner] = json!({});
         }
-        for (name, ours) in [("Wooting 80HE", kb), ("Gigabyte RGB Fusion 2 USB", board)] {
+        for (name, ours) in [("Wooting 80HE", d.kb), ("Gigabyte RGB Fusion 2 USB", d.mobo)] {
             v[part][inner][name] = json!(!ours);
         }
     }
@@ -288,16 +289,16 @@ mod tests {
     fn detecteurs_deja_pris_en_charge() {
         let d = dir("cfg");
         let read = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(d.join("OpenRGB.json")).unwrap()).unwrap();
-        skip_known(&d, (true, false));
+        skip_known(&d, Detected { kb: true, ..Default::default() });
         assert_eq!(read()["Detectors"]["detectors"]["Wooting 80HE"], false);
         assert_eq!(read()["Detectors"]["detectors"]["Gigabyte RGB Fusion 2 USB"], true);
         // le reste du fichier est conservé, et un fichier abîmé est remplacé
         std::fs::write(d.join("OpenRGB.json"), br#"{"Autre":{"a":1},"Detectors":{"detectors":{"X":false}}}"#).unwrap();
-        skip_known(&d, (false, true));
+        skip_known(&d, Detected { mobo: true, ..Default::default() });
         let v = read();
         assert!(v["Autre"]["a"] == 1 && v["Detectors"]["detectors"]["X"] == false && v["Detectors"]["detectors"]["Wooting 80HE"] == true);
         std::fs::write(d.join("OpenRGB.json"), b"[1,").unwrap();
-        skip_known(&d, (false, true));
+        skip_known(&d, Detected { mobo: true, ..Default::default() });
         assert_eq!(read()["Detectors"]["detectors"]["Gigabyte RGB Fusion 2 USB"], false);
         let _ = std::fs::remove_dir_all(&d);
     }

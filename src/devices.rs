@@ -1,8 +1,9 @@
 //! Pilotes : Wooting (protocole v3) et contrôleur Gigabyte/ITE 5702 (RGB Fusion 2 USB).
 //! Rien n'est jamais écrit dans la mémoire flash des appareils.
 use crate::hid::{enumerate, Hid};
+use crate::al80;
 use crate::layout::{Led, KB_COLS};
-use crate::model::{Kind, Rgb};
+use crate::model::{Kind, Rgb, AL80};
 use crate::openrgb;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
@@ -57,10 +58,27 @@ fn rgb565(c: Rgb) -> u16 {
     ((c[0] as u16 & 0xF8) << 8) | ((c[1] as u16 & 0xFC) << 3) | (c[2] as u16 >> 3)
 }
 
-/// Clavier et carte mère pilotables directement et branchés : (Wooting 80HE, Gigabyte).
-pub fn detected() -> (bool, bool) {
-    let all = enumerate(|v, p| (v == 0x31e3 && matches!(p >> 4, 0x140 | 0x141)) || (v == 0x048d && p == 0x5702));
-    (all.iter().any(|i| i.vid == 0x31e3), all.iter().any(|i| i.vid == 0x048d))
+/// Appareils pilotables directement et branchés.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Detected {
+    pub kb: bool,
+    pub mobo: bool,
+    pub al80: bool,
+}
+impl Detected {
+    pub const ALL: Detected = Detected { kb: true, mobo: true, al80: true };
+    /// L'appareil de cette zone est-il là ?
+    pub fn has(&self, zone: &str) -> bool {
+        match zone {
+            "kb" => self.kb,
+            AL80 => self.al80,
+            _ => self.mobo,
+        }
+    }
+}
+pub fn detected() -> Detected {
+    let all = enumerate(|v, p| (v == 0x31e3 && matches!(p >> 4, 0x140 | 0x141)) || (v, p) == (0x048d, 0x5702) || (v, p) == al80::USB);
+    Detected { kb: all.iter().any(|i| i.vid == 0x31e3), mobo: all.iter().any(|i| i.vid == 0x048d), al80: all.iter().any(al80::is_control) }
 }
 
 // ---------------------------------------------------------------- Gigabyte
@@ -295,6 +313,7 @@ impl<D: Driver> Drop for Worker<D> {
 #[derive(Default)]
 pub struct Split {
     pub kb: Option<Vec<Rgb>>,
+    pub al80: Option<Vec<Rgb>>,
     pub mobo: Option<MoboFrame>,
     pub ext: openrgb::Frame,
 }
@@ -303,6 +322,10 @@ pub struct Split {
 pub fn split(leds: &[Led], c: &[Rgb]) -> Split {
     let mut s = Split::default();
     for (l, c) in leds.iter().zip(c) {
+        if &*l.zid == AL80 {
+            s.al80.get_or_insert_with(|| vec![[0; 3]; al80::LEDS])[l.hw as usize] = *c;
+            continue;
+        }
         if l.kind == Kind::Keyboard {
             s.kb.get_or_insert_with(|| vec![[0; 3]; KB_LEDS])[l.hw as usize] = *c;
             continue;
