@@ -559,6 +559,8 @@ impl Config {
             clamp(&mut z.gamma, 0.3, 4.0, 1.0);
             z.gain.iter_mut().for_each(|g| clamp(g, 0.0, 1.0, 1.0));
         }
+        // les écrans du bureau Windows ne sont plus pilotés
+        self.screens.retain(|id, _| !id.starts_with("win-"));
         while self.screens.len() > 32 {
             self.screens.pop_last();
         }

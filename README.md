@@ -39,7 +39,7 @@ Tu n'as pas à me croire : Prisme affiche son propre coût en direct, en bas à 
 - **Une scène** où tu places chaque appareil comme sur ton bureau : les effets traversent tout ton setup.
 - **Un profil par jeu ou par application**, activé tout seul.
 - **Aperçus animés** : chaque effet se montre en mouvement avant que tu le choisisses, et tout s'annule avec Ctrl+Z.
-- **Écrans** : watercooling à écran, petit écran USB ou second écran, avec tes images, tes vidéos, l'heure et les mesures du PC.
+- **Écrans** : watercooling à écran, petit écran USB ou clavier à écran, avec tes images, tes vidéos, l'heure et les mesures du PC.
 - **Cinq langues** : français, anglais, espagnol, allemand et portugais.
 - **Partage** : un profil se copie et se colle, en texte.
 
@@ -66,7 +66,7 @@ Télécharge l'installateur dans [Releases](../../releases), ou l'archive portab
 |---|---|
 | TRYX PANORAMA 240 | Oui : connexion et affichage. Même protocole que [TRYX-Control](https://github.com/SOGA05/TRYX-Control), qui a servi de base |
 | Watercooling Thermalright, Lian Li et Corsair à écran, ventilateurs Lian Li à écran, petits écrans USB Turing et compatibles | Pas encore par Prisme. Pilotes repris de [Cryo](https://github.com/finshgame3d-ship-it/cryo) |
-| Tout second écran reconnu par Windows | Pas encore |
+| Écran du clavier YUNZII AL80, en USB : horloge, image, GIF ou mesures toutes les 5 minutes | Non, seulement avec un écran simulé |
 | NZXT Kraken | Reconnu, mais pas piloté |
 
 Les vidéos, et tout envoi vers un écran TRYX, demandent [ffmpeg](https://ffmpeg.org). Les images et les GIF s'affichent sans lui sur les autres écrans. Ferme le logiciel de la marque avant d'activer un écran.

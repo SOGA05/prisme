@@ -1,5 +1,10 @@
 # Historique
 
+## 0.6.0
+
+- **Écran du clavier YUNZII AL80** : son horloge mise à l'heure par Prisme, ou ton image, un GIF, une courte vidéo ou les mesures du PC. Pour ménager la mémoire de l'écran, Prisme n'envoie une image que si elle change, et les mesures toutes les 5 minutes au plus.
+- **Les moniteurs du PC ne sont plus proposés dans « Écrans »** : Prisme ne peut plus recouvrir un second écran. Un ancien réglage de ce type est retiré tout seul.
+
 ## 0.5.0
 
 - **Sept effets de plus** : Météores, Marée lumineuse, Flux lumineux, Reflets d'eau, Empilement, Ressort et Orage. Il y en a maintenant 29.

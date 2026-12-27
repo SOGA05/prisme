@@ -1,12 +1,12 @@
-//! Écrans branchés au PC : watercooling, ventilateurs, petits écrans USB et écrans Windows secondaires.
+//! Écrans branchés au PC : watercooling, ventilateurs, petits écrans USB et claviers à écran.
 //!
 //! Tout ce qui leur parle vit dans un programme à part, `prisme-ecrans.exe`, que le moteur
 //! lance seulement si un écran est activé : le moteur RGB garde son coût.
 pub mod canvas;
 pub mod detect;
 pub mod drive;
+pub mod keyboard;
 pub mod media;
-pub mod monitor;
 pub mod tryx;
 
 use crate::model::{clamp, rainbow, Rgb, Stop};
@@ -92,6 +92,8 @@ pub struct Screen {
     pub follow: bool,
     pub widgets: Vec<Widget>,
     pub panel: Panel,
+    /// Clavier à écran : montrer notre image au lieu de son horloge.
+    pub picture: bool,
     pub color: Rgb,
 }
 pub const MAX_WIDGETS: usize = 24;
@@ -101,7 +103,7 @@ impl Default for Screen {
         Screen {
             on: false, name: String::new(), back: Back::Gradient, palette: crate::model::stops(&[(0.0, 0x0a1030), (1.0, 0x05060c)]), angle: 90.0,
             media: String::new(), fill: true, rotation: 0, brightness: 1.0, fps: 24, follow: true,
-            widgets: layouts()[0].1.clone(), panel: Panel::default(), color: [255; 3],
+            widgets: layouts()[0].1.clone(), panel: Panel::default(), picture: false, color: [255; 3],
         }
     }
 }
@@ -267,6 +269,15 @@ mod tests {
         assert_eq!(back, s);
         // un réglage encore inconnu ne casse pas la lecture
         assert!(!serde_json::from_str::<Screen>("{\"futur\":1}").unwrap().on);
+    }
+    #[test]
+    fn les_ecrans_du_bureau_ne_sont_plus_pilotes() {
+        let mut c = crate::model::Config::default();
+        for id in ["win-hkc0088-5", "usb-0416-5302"] {
+            c.screens.insert(id.into(), Screen { on: true, ..Default::default() });
+        }
+        c.normalize();
+        assert_eq!(c.screens.keys().collect::<Vec<_>>(), ["usb-0416-5302"]);
     }
     #[test]
     fn mesures_absentes() {

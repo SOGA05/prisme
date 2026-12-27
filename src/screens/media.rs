@@ -197,6 +197,57 @@ fn fit(src: &RgbaImage, c: &mut Canvas, fill: bool, fine: bool) {
     }
 }
 
+/// Les premières images d'un média, à cadence fixe, pour un écran qui les garde. Une seule si rien ne bouge.
+pub fn frames(src: &str, w: u32, h: u32, fill: bool, fps: u32, max: usize, stop: &dyn Fn() -> bool) -> Result<Vec<Canvas>, String> {
+    match kind(src).ok_or(UNREADABLE)? {
+        Kind::Picture => Ok(vec![Media::open(src, w, h, fill)?.canvas]),
+        Kind::Gif => {
+            let (step, mut at, mut out) = (1000 / fps as u64, 0u64, vec![]);
+            let mut n = 0;
+            for f in gif(src)? {
+                if stop() {
+                    return Err("Conversion annulée".into());
+                }
+                let f = f.map_err(|_| UNREADABLE)?;
+                let ms = Duration::from(f.delay()).as_millis() as u64;
+                at += if ms < 20 { 100 } else { ms };
+                n += 1;
+                // l'image reste affichée jusqu'à la suivante
+                let until = (at.div_ceil(step) as usize).min(max);
+                if out.len() < until {
+                    let mut c = Canvas::new(w, h);
+                    fit(f.buffer(), &mut c, fill, true);
+                    out.resize_with(until, || Canvas { w, h, px: c.px.clone() });
+                }
+                if out.len() >= max {
+                    break;
+                }
+            }
+            if out.is_empty() {
+                return Err(UNREADABLE.into());
+            }
+            if n == 1 {
+                out.truncate(1);
+            }
+            Ok(out)
+        }
+        Kind::Video => {
+            reader(src)?;
+            let mut p = command()?.args(["-i", src, "-map", "0:v:0", "-an", "-vf"]).arg(filter(Kind::Video, w, h, fill) + &format!(",fps={fps}"))
+                .args(["-frames:v", &max.to_string(), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+                .stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("ffmpeg ne démarre pas : {e}"))?;
+            let mut pipe = p.stdout.take().unwrap();
+            let (mut out, mut c) = (vec![], Canvas::new(w, h));
+            while !stop() && pipe.read_exact(&mut c.px).is_ok() {
+                out.push(std::mem::replace(&mut c, Canvas::new(w, h)));
+            }
+            let _ = p.kill();
+            let _ = p.wait();
+            if out.is_empty() { Err(UNREADABLE.into()) } else { Ok(out) }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- Conversion pour un écran à mémoire
 
 pub const MAX_CONVERTED: u64 = 200 * 1024 * 1024;
@@ -289,6 +340,27 @@ pub(crate) mod tests {
         let clear = RgbaImage::from_pixel(10, 10, image::Rgba([255, 255, 255, 0]));
         fit(&clear, &mut c, true, false);
         assert!(c.px.iter().all(|v| *v == 0), "transparent = noir");
+    }
+    #[test]
+    fn images_a_cadence_fixe() {
+        let d = dir("cadence");
+        let p = d.join("a.gif");
+        // 50 ms par image, lues à 10 par seconde : 0, 100 et 200 ms
+        make_gif(&p, &[[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 0, 0], [0, 255, 0], [0, 0, 255]]);
+        let get = |p: &Path, max| frames(p.to_str().unwrap(), 10, 20, true, 10, max, &|| false);
+        let main = |c: &Canvas| (0..3).max_by_key(|k| c.px[*k]).unwrap();
+        assert_eq!(get(&p, 48).unwrap().iter().map(main).collect::<Vec<_>>(), [0, 2, 1]);
+        assert_eq!(get(&p, 2).unwrap().len(), 2, "jamais plus que la limite");
+        assert!(frames(p.to_str().unwrap(), 10, 20, true, 10, 48, &|| true).is_err());
+        if let Some(f) = ffmpeg() {
+            let v = d.join("a.mp4");
+            assert!(Command::new(f).args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=blue:s=64x48:d=2:r=25"]).arg(&v).status().unwrap().success());
+            let out = get(&v, 12).unwrap();
+            assert!(out.len() == 12 && out.iter().all(|c| main(c) == 2 && c.px.len() == 600));
+        }
+        make_gif(&p, &[[0, 255, 0]]);
+        assert_eq!(get(&p, 48).unwrap().len(), 1, "un GIF fixe est une image");
+        std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
     fn gif_en_boucle() {

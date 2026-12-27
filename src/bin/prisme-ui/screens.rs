@@ -66,6 +66,14 @@ impl View {
 fn is_panel(f: &Found) -> bool {
     f.link == Link::Tryx
 }
+/// Écran du clavier : il garde les images dans sa mémoire et a sa propre horloge.
+fn is_keyboard(f: &Found) -> bool {
+    f.link == Link::Al80
+}
+/// Réglages d'un écran jamais touché.
+fn first(f: &Found) -> Screen {
+    if is_keyboard(f) { keyboard::first(&f.name) } else { Screen { name: f.name.clone(), ..Default::default() } }
+}
 /// Nom d'un fichier, sans son dossier.
 fn file_name(p: &str) -> String {
     p.rsplit(['\\', '/']).next().unwrap_or(p).to_string()
@@ -98,12 +106,12 @@ impl App {
         self.screens.found.iter().find(|f| f.id == self.screens.id).cloned()
     }
     fn screen_cfg(&self, f: &Found) -> Screen {
-        self.cfg.screens.get(&f.id).cloned().unwrap_or_else(|| Screen { name: f.name.clone(), ..Default::default() })
+        self.cfg.screens.get(&f.id).cloned().unwrap_or_else(|| first(f))
     }
     fn keep(&mut self, f: &Found, mut s: Screen) {
         s.name.clone_from(&f.name);
         // un écran jamais touché n'encombre pas la configuration
-        if self.cfg.screens.get(&f.id).map_or(s != Screen { name: f.name.clone(), ..Default::default() }, |old| *old != s) {
+        if self.cfg.screens.get(&f.id).map_or(s != first(f), |old| *old != s) {
             self.cfg.screens.insert(f.id.clone(), s);
         }
     }
@@ -113,7 +121,7 @@ impl App {
             (v.found, v.looked) = (detect(), Some(Instant::now()));
         }
         // les écrans utilisables d'abord, le watercooling en tête
-        v.found.sort_by_key(|f| (!f.supported, matches!(f.link, Link::Monitor { .. }), !is_panel(f)));
+        v.found.sort_by_key(|f| (!f.supported, !is_panel(f)));
         if !v.found.iter().any(|f| f.id == v.id) {
             v.id = v.found.first().map(|f| f.id.clone()).unwrap_or_default();
             v.item = 0;
@@ -137,7 +145,7 @@ impl App {
             return;
         }
         let mut s = self.screen_cfg(f);
-        (s.media, s.back) = (path, Back::Media);
+        (s.media, s.back, s.picture) = (path, Back::Media, true);
         s.panel.stored.clear();
         self.step = true;
         self.keep(f, s);
@@ -151,13 +159,13 @@ impl App {
         let Some(f) = self.current() else {
             let c = full.center();
             p.text(c - vec2(0.0, 26.0), Align2::CENTER_CENTER, tr("Aucun écran à configurer"), bold(20.0), TEXT);
-            p.text(c + vec2(0.0, 4.0), Align2::CENTER_CENTER, tr("Branche un watercooling à écran, un petit écran USB ou un second écran Windows."), font(14.0), DIM);
+            p.text(c + vec2(0.0, 4.0), Align2::CENTER_CENTER, tr("Branche un watercooling à écran, un petit écran USB ou un clavier à écran."), font(14.0), DIM);
             p.text(c + vec2(0.0, 26.0), Align2::CENTER_CENTER, tr("Il apparaît ici tout seul."), font(14.0), DIM);
             return;
         };
         let mut s = self.screen_cfg(&f);
         let real = self.screens.state().map(|x| x.size).filter(|x| x.0 > 0).unwrap_or(match s.rotation % 180 {
-            90 if !matches!(f.link, Link::Monitor { .. }) => (f.size.1, f.size.0),
+            90 => (f.size.1, f.size.0),
             _ => f.size,
         });
         let (rw, rh) = (real.0 as f32, real.1 as f32);
@@ -206,7 +214,7 @@ impl App {
                 }
             }
         }
-        if !f.supported || is_panel(&f) {
+        if !f.supported || is_panel(&f) || (is_keyboard(&f) && !s.picture) {
             return;
         }
         self.edit_items(ui, &p, &resp, r, (w, h), &mut s);
@@ -215,6 +223,9 @@ impl App {
 
     /// Redessine l'aperçu si quelque chose a changé, avec le code qui dessine le vrai écran.
     fn render(&mut self, ctx: &Context, f: &Found, s: &Screen, w: u32, h: u32) {
+        let moving = matches!(media::kind(&s.media), Some(media::Kind::Gif | media::Kind::Video)) && s.back == Back::Media;
+        let own = is_keyboard(f).then(|| keyboard::drawn(s, moving));
+        let s = own.as_ref().unwrap_or(s);
         let lights = if s.back == Back::Lights { light_grid(&self.leds, &self.frame) } else { vec![] };
         let playing = self.screens.state().map(|x| x.playing.clone()).unwrap_or_default();
         let stored = if s.panel.stored.is_empty() { playing } else { s.panel.stored.clone() };
@@ -361,7 +372,7 @@ impl App {
         let mut s = self.screen_cfg(&f);
         if is_panel(&f) {
             self.stored(ui, &f, &mut s);
-        } else {
+        } else if !is_keyboard(&f) || s.picture {
             title(ui, "Mises en page");
             ScrollArea::vertical().id_salt("mises en page").auto_shrink([false, false]).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -369,7 +380,7 @@ impl App {
                 let real = self.screens.at.size();
                 let k = (180.0 / real.x.max(1.0)).min(84.0 / real.y.max(1.0));
                 let (w, h) = ((real.x * k).max(40.0), (real.y * k).max(30.0));
-                for (n, (name, widgets)) in layouts().into_iter().enumerate() {
+                for (n, (name, widgets)) in (if is_keyboard(&f) { keyboard::layouts() } else { layouts() }).into_iter().enumerate() {
                     let on = s.widgets == widgets;
                     let v = &mut self.screens;
                     // le vrai fond, sauf s'il bouge : les vignettes restent gratuites
@@ -380,7 +391,7 @@ impl App {
                         v.brush.draw(&mut c, &want, &v.live, None, &[]);
                         v.minis.insert(n, (texture(ui.ctx(), name, &c), want, v.live.clone()));
                     }
-                    if tile(ui, vec2(w, h), Some(&v.minis[&n].0), tr(name), "", on).clicked() {
+                    if tile(ui, vec2(w.max(84.0), h), Some(&v.minis[&n].0), tr(name), "", on).clicked() {
                         (s.widgets, v.item) = (widgets, 0);
                         self.step = true;
                     }
@@ -437,7 +448,7 @@ impl App {
                 "Watercooling Thermalright, Lian Li et Corsair à écran",
                 "Ventilateurs Lian Li à écran",
                 "Petits écrans USB Turing, UsbMonitor et XuanFang",
-                "Tout second écran reconnu par Windows",
+                "Clavier YUNZII AL80, branché en USB",
             ] {
                 ui.label(RichText::new(tr(t)).size(13.5));
             }
@@ -467,7 +478,7 @@ impl App {
     fn screen_state(&self, ui: &mut Ui, f: &Found, s: &Screen) {
         if !s.on {
             let t = match f.link {
-                Link::Monitor { .. } => "Une fois activé, Prisme recouvre entièrement cet écran.",
+                Link::Al80 => "À l'essai : personne ne l'a encore essayé avec Prisme. Ferme d'abord VIA et la page du site YUNZII.",
                 _ if !f.tested => "Modèle à l'essai : son pilote vient de projets libres, mais personne ne l'a encore essayé avec Prisme. Ferme d'abord le logiciel de la marque.",
                 _ => "Ferme d'abord le logiciel de la marque : un seul programme peut parler à l'écran.",
             };
@@ -545,8 +556,23 @@ impl App {
     }
 
     fn canvas_settings(&mut self, ui: &mut Ui, f: &Found, s: &mut Screen) {
+        let keys = is_keyboard(f);
+        if keys {
+            group(ui, "Affichage", |ui| {
+            tabs(ui, "affichage", &mut s.picture, &[(false, "Horloge"), (true, "Mon image")], ui.available_width());
+            hint(ui, if s.picture {
+                "Prisme range l'image dans la mémoire de l'écran, qui s'use un peu à chaque envoi. Les mesures sont donc actualisées toutes les 5 minutes au plus."
+            } else {
+                "Le clavier dessine lui-même son horloge. Prisme la met à l'heure, sans rien écrire dans sa mémoire d'images."
+            });
+            });
+            if !s.picture {
+                return;
+            }
+        }
         group(ui, "Fond", |ui| {
-        row(ui, "Type", |ui| combo(ui, "Type de fond", &mut s.back, Back::ALL, Back::label));
+        let backs: Vec<Back> = Back::ALL.iter().copied().filter(|b| !keys || *b != Back::Lights).collect();
+        row(ui, "Type", |ui| combo(ui, "Type de fond", &mut s.back, &backs, Back::label));
         match s.back {
             Back::Color => {
                 row(ui, "Couleur", |ui| ui.color_edit_button_srgb(&mut s.palette[0].color));
@@ -558,7 +584,9 @@ impl App {
             Back::Lights => hint(ui, "L'écran prolonge en direct les couleurs de ton clavier et de ton boîtier."),
             Back::Media => self.choose_media(ui, f, s),
         }
-        if matches!(s.back, Back::Lights | Back::Media) {
+        if keys && s.back == Back::Media {
+            hint(ui, "Un GIF ou une vidéo est limité à ses 6 premières secondes, sans mesures par-dessus. L'envoi prend plus d'une minute, puis l'animation joue toute seule.");
+        } else if matches!(s.back, Back::Lights | Back::Media) {
             slider(ui, "Images par seconde", &mut s.fps, 1..=30, false, |d| d);
         }
         });
@@ -567,7 +595,8 @@ impl App {
             ui.label(RichText::new(tr("Éléments")).font(bold(15.0)));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.menu_button(tr("Ajouter"), |ui| {
-                    for i in Info::ALL {
+                    // l'heure serait toujours en retard sur l'écran du clavier, qui a son horloge
+                    for i in Info::ALL.iter().filter(|i| !keys || **i != Info::Time) {
                         if ui.button(i.label()).clicked() && s.widgets.len() < MAX_WIDGETS {
                             let look = if i.is_level() { Look::Ring } else { Look::Text };
                             let text = if *i == Info::Text { tr("Mon PC").into() } else { String::new() };
@@ -622,10 +651,12 @@ impl App {
         });
         group(ui, "Écran", |ui| {
         pct(ui, "Luminosité", &mut s.brightness);
-        if !matches!(f.link, Link::Monitor { .. }) {
+        if !keys {
             row(ui, "Sens", |ui| tabs(ui, "sens", &mut s.rotation, &[(0, "0°"), (90, "90°"), (180, "180°"), (270, "270°")], FIELD_W));
         }
-        toggle(ui, &mut s.follow, "S'éteint avec les lumières");
+        if !keys {
+            toggle(ui, &mut s.follow, "S'éteint avec les lumières");
+        }
         });
     }
 }

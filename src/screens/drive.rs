@@ -1,7 +1,6 @@
 //! Un fil par écran activé : connexion, dessin, envoi, reprise après un débranchement.
 use super::canvas::{Canvas, Painter};
 use super::media::{self, Media};
-use super::monitor::Window;
 use super::tryx::{self, Device, Want};
 use super::*;
 use std::collections::BTreeMap;
@@ -26,25 +25,26 @@ pub struct Job {
     pub hub: Arc<Hub>,
     /// Média dont l'envoi a échoué : il n'est pas retenté tout seul.
     failed: Mutex<Option<String>>,
+    pub(super) tried: Mutex<keyboard::Tried>,
 }
 impl Job {
     pub fn new(id: String, cfg: Screen, hub: Arc<Hub>) -> Arc<Job> {
-        Arc::new(Job { id, cfg: Mutex::new(cfg), stop: AtomicBool::new(false), hub, failed: Mutex::new(None) })
+        Arc::new(Job { id, cfg: Mutex::new(cfg), stop: AtomicBool::new(false), hub, failed: Mutex::new(None), tried: Mutex::default() })
     }
-    fn say(&self, s: State) {
+    pub(super) fn say(&self, s: State) {
         self.hub.states.lock().unwrap().insert(self.id.clone(), s);
     }
     fn update(&self, f: impl FnOnce(&mut State)) {
         f(self.hub.states.lock().unwrap().entry(self.id.clone()).or_default());
     }
-    fn cfg(&self) -> Screen {
+    pub(super) fn cfg(&self) -> Screen {
         self.cfg.lock().unwrap().clone()
     }
-    fn stopped(&self) -> bool {
+    pub(super) fn stopped(&self) -> bool {
         self.stop.load(Relaxed)
     }
     /// Pause interrompue par l'arrêt ou par un nouveau réglage.
-    fn pause(&self, d: Duration, on_change: bool) {
+    pub(super) fn pause(&self, d: Duration, on_change: bool) {
         let (t, c) = (Instant::now(), self.cfg());
         while t.elapsed() < d && !self.stopped() && !(on_change && *self.cfg.lock().unwrap() != c) {
             std::thread::sleep(Duration::from_millis(100).min(d));
@@ -67,7 +67,7 @@ pub fn run(j: &Job) {
             _ if !f.supported => Err("Prisme ne sait pas encore piloter ce modèle.".into()),
             Link::Tryx => panel(j),
             Link::Usb { vid, pid } => usb(j, vid, pid),
-            Link::Monitor { x, y, w, h } => monitor(j, x, y, w, h),
+            Link::Al80 => keyboard::open().and_then(|d| keyboard::serve(j, d)),
         };
         if let (Err(e), false) = (r, j.stopped()) {
             j.say(State::new(Phase::Problem, e));
@@ -169,34 +169,6 @@ fn usb(j: &Job, vid: u16, pid: u16) -> Result<(), String> {
         },
         // sans nouvelles images, ces écrans reviennent à leur logo
         Duration::from_millis(500),
-    )
-}
-
-fn monitor(j: &Job, x: i32, y: i32, w: u32, h: u32) -> Result<(), String> {
-    let win = std::cell::RefCell::new(Window::open(x, y, w, h)?);
-    let (mut at, mut checked) = ((w, h), Instant::now());
-    paint(
-        j,
-        |_| {
-            win.borrow().pump();
-            // disposition des écrans changée dans Windows
-            if checked.elapsed() > Duration::from_secs(2) {
-                checked = Instant::now();
-                match detect::monitors().into_iter().find(|f| f.id == j.id).map(|f| f.link) {
-                    Some(Link::Monitor { x, y, w, h }) => {
-                        win.borrow_mut().place(x, y, w, h);
-                        at = (w, h);
-                    }
-                    _ => return Err("Cet écran est éteint, débranché, ou devenu l'écran principal.".into()),
-                }
-            }
-            Ok(at)
-        },
-        |c, _| {
-            win.borrow_mut().show(c);
-            Ok(())
-        },
-        Duration::from_secs(1),
     )
 }
 

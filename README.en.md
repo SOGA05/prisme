@@ -39,7 +39,7 @@ You don't have to take my word for it: Prisme shows its own cost live, at the bo
 - **A stage** where you place each device as on your desk: effects flow across your whole setup.
 - **A profile per game or app**, turned on automatically.
 - **Animated previews**: you see every effect in motion before choosing it, and Ctrl+Z undoes everything.
-- **Screens**: liquid cooler with a screen, small USB screen or second monitor, with your pictures, your videos, the time and PC readings.
+- **Screens**: liquid cooler with a screen, small USB screen or keyboard with a screen, with your pictures, your videos, the time and PC readings.
 - **Five languages**: English, French, Spanish, German and Portuguese.
 - **Sharing**: a profile can be copied and pasted as text.
 
@@ -66,7 +66,7 @@ Download the installer (`Prisme-...-installateur.exe`) from [Releases](../../rel
 |---|---|
 | TRYX PANORAMA 240 | Yes: connection and display. Same protocol as [TRYX-Control](https://github.com/SOGA05/TRYX-Control), which it is based on |
 | Thermalright, Lian Li and Corsair liquid coolers with a screen, Lian Li fans with a screen, Turing and compatible small USB screens | Not yet with Prisme. Drivers taken from [Cryo](https://github.com/finshgame3d-ship-it/cryo) |
-| Any second monitor Windows recognizes | Not yet |
+| YUNZII AL80 keyboard screen, over USB: clock, picture, GIF, or readings every 5 minutes | No, only with a simulated screen |
 | NZXT Kraken | Recognized, but not controlled |
 
 Videos, and anything sent to a TRYX screen, need [ffmpeg](https://ffmpeg.org). Pictures and GIFs work without it on other screens. Close the brand's software before turning on a screen.

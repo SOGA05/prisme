@@ -320,7 +320,7 @@ fn three_screens() -> Vec<Found> {
     vec![
         f("tryx", "TRYX PANORAMA", ScreenLink::Tryx, (2240, 1080), true),
         f("usb-0416-5302", "Thermalright 480", ScreenLink::Usb { vid: 0x0416, pid: 0x5302 }, (480, 480), true),
-        f("win-1", "Petit écran", ScreenLink::Monitor { x: 1920, y: 0, w: 1920, h: 480 }, (1920, 480), true),
+        f("al80", "YUNZII AL80", ScreenLink::Al80, (96, 160), true),
         f("usb-1e71-300c", "NZXT Kraken", ScreenLink::Usb { vid: 0x1e71, pid: 0x300c }, (640, 640), false),
     ]
 }
@@ -374,6 +374,22 @@ fn activer_et_composer_un_ecran() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(12);
     assert_eq!(h.state().cfg.screens[LCD].widgets.len(), n, "annuler rend l'état d'avant");
+}
+
+#[test]
+fn ecran_du_clavier() {
+    let mut h = on_screen("al80");
+    click(&mut h, "Piloter cet écran");
+    // activer seulement : l'horloge, sans image à écrire
+    assert!(h.state().cfg.screens["al80"].on && !h.state().cfg.screens["al80"].picture);
+    assert!(h.query_by_label("Mises en page").is_none());
+    click(&mut h, "Mon image");
+    assert!(h.state().cfg.screens["al80"].picture);
+    click(&mut h, "Température");
+    assert_eq!(h.state().cfg.screens["al80"].widgets[0].info, Info::GpuTemp);
+    click(&mut h, "Ajouter");
+    assert!(h.query_by_label(Info::Time.label()).is_none() && h.query_by_label(Info::Ram.label()).is_some());
+    check(&h);
 }
 
 #[test]
@@ -592,7 +608,10 @@ fn captures() {
             a.leds = layout::build(&a.cfg);
         }));
         s.spawn(|| shot("lcd", LCD, std, true, &|a| { a.cfg.screens.insert(LCD.into(), layout(0, Back::Gradient)); }));
-        s.spawn(|| shot("large", "win-1", vec2(1020.0, 660.0), true, &|a| { a.cfg.screens.insert("win-1".into(), layout(1, Back::Lights)); }));
+        s.spawn(|| shot("clavier-horloge", "al80", vec2(1020.0, 660.0), false, &|_| {}));
+        s.spawn(|| shot("clavier-image", "al80", std, true, &|a| {
+            a.cfg.screens.insert("al80".into(), Screen { on: true, picture: true, ..prisme::screens::keyboard::first("YUNZII AL80") });
+        }));
         s.spawn(|| shot("nzxt", "usb-1e71-300c", std, false, &|_| {}));
         s.spawn(|| shot("tryx", "tryx", std, false, &|a| {
             a.live = real;
@@ -791,10 +810,10 @@ fn tout_est_traduit() {
             a.tab = Tab::Screens;
             a.screens.found.clear();
         }));
-        for (id, on, back) in [(LCD, false, Back::Color), (LCD, true, Back::Lights), ("win-1", false, Back::Media), ("tryx", true, Back::Gradient), ("tryx", false, Back::Gradient), ("usb-1e71-300c", false, Back::Color)] {
+        for (id, on, back) in [(LCD, false, Back::Color), (LCD, true, Back::Lights), ("al80", false, Back::Media), ("al80", true, Back::Color), ("tryx", true, Back::Gradient), ("tryx", false, Back::Gradient), ("usb-1e71-300c", false, Back::Color)] {
             all.extend(view(&|a| {
                 (a.tab, a.screens.id) = (Tab::Screens, id.into());
-                a.cfg.screens.insert(id.into(), Screen { on, back, ..Default::default() });
+                a.cfg.screens.insert(id.into(), Screen { on, back, picture: on || back == Back::Media, ..Default::default() });
                 let stored = vec![Stored { name: "2026-12-25_23-01-20-048.png.h264_2240x1080".into(), size: 2_500_000, preset: false }];
                 a.screens.board.put(&[("tryx".to_string(), State { stored, ..State::new(Phase::On, "Connecté, micrologiciel 2.0.6") })].into());
             }));

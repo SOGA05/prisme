@@ -9,6 +9,9 @@ use crate::hid::{enumerate, Hid, HidInfo};
 use crate::layout::Led;
 use crate::model::{Rgb, AL80};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use windows::core::w;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 
 pub const USB: (u16, u16) = (0x28e9, 0x30af);
 pub const LEDS: usize = 82;
@@ -38,6 +41,32 @@ pub fn is_control(i: &HidInfo) -> bool {
     (i.vid, i.pid) == USB && (i.usage_page, i.usage) == (0xff60, 0x61)
 }
 
+/// Tour de parole : l'éclairage et l'écran du clavier passent par la même liaison, depuis deux programmes.
+/// Pendant l'envoi d'une image, l'éclairage attend.
+pub struct Turn(HANDLE);
+impl Turn {
+    pub fn take() -> Option<Turn> {
+        unsafe {
+            let h = CreateMutexW(None, false, w!("Local\\Prisme.AL80")).ok()?;
+            // au pire, passer quand même plutôt que de figer l'éclairage
+            let r = WaitForSingleObject(h, 6000);
+            if r == WAIT_OBJECT_0 || r == WAIT_ABANDONED {
+                return Some(Turn(h));
+            }
+            let _ = CloseHandle(h);
+            None
+        }
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = ReleaseMutex(self.0);
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
 /// Échange de rapports bruts : le vrai clavier, ou un faux pour les tests.
 pub trait Link: Send {
     /// Octets utiles d'un rapport.
@@ -50,13 +79,14 @@ impl Link for Hid {
         (self.info.output_len as usize).saturating_sub(1)
     }
     fn ask(&self, cmd: &[u8]) -> Option<Vec<u8>> {
+        let _turn = Turn::take();
         let mut b = vec![0];
         b.extend(cmd);
         if !self.write(&b, 200) {
             return None;
         }
-        // une réponse destinée à un autre programme peut s'intercaler
-        for _ in 0..8 {
+        // Windows garde jusqu'à 32 réponses destinées à un autre programme, comme celles de l'écran du clavier
+        for _ in 0..80 {
             let r = self.read(200)?;
             if r.len() > 9 && (r[1] == cmd[0] || r[1] == 0xff) && r[2] == cmd[1] {
                 return Some(r[1..].to_vec());

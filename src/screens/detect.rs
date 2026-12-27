@@ -1,10 +1,10 @@
 //! Reconnaît les écrans branchés en lisant la liste des périphériques de Windows, sans en ouvrir aucun.
+//! Les écrans du bureau Windows ne sont jamais proposés : Prisme n'y touche pas.
+use super::keyboard;
 use cryo_core::registre::{self, Protocole, Statut};
 use std::collections::BTreeSet;
 use windows::core::w;
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
-use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link {
@@ -12,8 +12,8 @@ pub enum Link {
     Tryx,
     /// Écran piloté image par image.
     Usb { vid: u16, pid: u16 },
-    /// Écran Windows secondaire : position et taille sur le bureau.
-    Monitor { x: i32, y: i32, w: u32, h: u32 },
+    /// Écran intégré du clavier YUNZII AL80.
+    Al80,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -32,9 +32,7 @@ const TRYX: (u16, u16) = (0x391A, 0x1011);
 
 /// Tous les écrans que Prisme connaît parmi ceux qui sont branchés.
 pub fn detect() -> Vec<Found> {
-    let mut v = known(&usb());
-    v.extend(monitors());
-    v
+    known(&usb())
 }
 
 /// Identifiants (constructeur, modèle) des périphériques USB présents.
@@ -73,6 +71,10 @@ fn known(usb: &BTreeSet<(u16, u16)>) -> Vec<Found> {
             v.push(Found {
                 id: "tryx".into(), name: "TRYX PANORAMA".into(), what: "Watercooling", link: Link::Tryx, size: tryx_size(), tested: true, supported: true,
             });
+        } else if (vid, pid) == crate::al80::USB {
+            v.push(Found {
+                id: keyboard::ID.into(), name: "YUNZII AL80".into(), what: "Écran du clavier", link: Link::Al80, size: keyboard::SIZE, tested: false, supported: true,
+            });
         } else if let Some(m) = registre::chercher(vid, pid) {
             // plusieurs modèles partagent souvent le même identifiant : seul le premier est cité
             let model = m.nom.split([',', '(']).next().unwrap_or(m.nom).trim();
@@ -106,51 +108,6 @@ fn guess(m: &registre::ModeleConnu) -> (u32, u32) {
     }
 }
 
-struct Seen {
-    device: [u16; 32],
-    rect: RECT,
-    primary: bool,
-}
-unsafe extern "system" fn collect(h: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> windows::core::BOOL {
-    unsafe {
-        let mut i = MONITORINFOEXW::default();
-        i.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
-        if GetMonitorInfoW(h, &mut i.monitorInfo).as_bool() {
-            // MONITORINFOF_PRIMARY
-            (*(l.0 as *mut Vec<Seen>)).push(Seen { device: i.szDevice, rect: i.monitorInfo.rcMonitor, primary: i.monitorInfo.dwFlags & 1 != 0 });
-        }
-    }
-    true.into()
-}
-/// Écrans Windows autres que le principal, que Prisme ne recouvre jamais.
-pub fn monitors() -> Vec<Found> {
-    let mut seen: Vec<Seen> = vec![];
-    unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM(&mut seen as *mut _ as isize));
-    }
-    let mut out: Vec<Found> = vec![];
-    for s in seen.iter().filter(|s| !s.primary) {
-        let mut d = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
-        // EDD_GET_DEVICE_INTERFACE_NAME : chemin stable, indépendant de l'ordre des prises
-        let ok = unsafe { EnumDisplayDevicesW(windows::core::PCWSTR(s.device.as_ptr()), 0, &mut d, 1).as_bool() };
-        let (path, label) = if ok { (wide(&d.DeviceID), wide(&d.DeviceString)) } else { (wide(&s.device), String::new()) };
-        let (w, h) = ((s.rect.right - s.rect.left) as u32, (s.rect.bottom - s.rect.top) as u32);
-        out.push(monitor(&path, &label, s.rect.left, s.rect.top, w, h));
-    }
-    out
-}
-fn monitor(path: &str, label: &str, x: i32, y: i32, w: u32, h: u32) -> Found {
-    // « \\?\DISPLAY#AOC2404#5&…#{…} » : modèle et prise suffisent à le retrouver
-    let parts: Vec<&str> = path.split('#').collect();
-    let key = if parts.len() >= 3 { format!("{}-{}", parts[1], parts[2]) } else { path.trim_start_matches(['\\', '.']).to_string() };
-    let generic = label.is_empty() || label.to_lowercase().contains("pnp");
-    let model = if generic { parts.get(1).copied().unwrap_or("secondaire") } else { label };
-    Found {
-        id: format!("win-{}", key.to_lowercase()), name: format!("Écran {model}"), what: "Écran Windows", link: Link::Monitor { x, y, w, h },
-        size: (w, h), tested: true, supported: true,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,25 +115,19 @@ mod tests {
     fn reconnait_les_ecrans() {
         assert_eq!(ids("USB\\VID_391A&PID_1011\\248559356d6b7147"), Some((0x391a, 0x1011)));
         assert_eq!(ids("USB\\ROOT_HUB30\\4&2"), None);
-        let v = known(&[(0x391A, 0x1011), (0x0416, 0x5302), (0x1E71, 0x300C), (0x046D, 0xC52B)].into());
+        let v = known(&[(0x391A, 0x1011), (0x0416, 0x5302), (0x1E71, 0x300C), (0x046D, 0xC52B), (0x28E9, 0x30AF)].into());
         let ids: Vec<_> = v.iter().map(|f| f.id.as_str()).collect();
-        assert_eq!(ids, ["usb-0416-5302", "usb-1e71-300c", "tryx"]);
+        assert_eq!(ids, ["usb-0416-5302", "usb-1e71-300c", "al80", "tryx"]);
         assert_eq!((v[0].name.as_str(), v[0].size, v[0].tested), ("Thermalright Frozen Warframe ou proche", (320, 240), true));
         // les Kraken demandent d'écrire dans la mémoire de l'écran : reconnus, jamais pilotés
         assert!(!v[1].supported && v[1].size == (640, 640));
     }
     #[test]
-    fn ecran_windows() {
-        let f = monitor("\\\\?\\DISPLAY#HKC0088#5&1a2b&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}", "Generic PnP Monitor", 1920, 0, 1920, 480);
-        assert_eq!((f.id.as_str(), f.name.as_str(), f.size), ("win-hkc0088-5&1a2b&0&uid4352", "Écran HKC0088", (1920, 480)));
-        assert_eq!(monitor("\\\\.\\DISPLAY2", "", 0, 0, 1, 1).id, "win-display2");
-    }
-    #[test]
     fn lecture_du_vrai_pc() {
-        // ne doit ni échouer ni proposer l'écran principal
+        // un écran du bureau Windows ne doit jamais apparaître
         for f in detect() {
             assert!(!f.id.is_empty() && f.size.0 > 0);
-            assert!(!matches!(f.link, Link::Monitor { x: 0, y: 0, .. }));
+            assert!(!f.id.starts_with("win-"));
         }
     }
 }
