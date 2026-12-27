@@ -562,6 +562,10 @@ pub struct Config {
     pub updates: bool,
     pub profiles: Vec<Profile>,
     pub rules: Vec<Rule>,
+    /// À l'allumage, une lumière fait le tour des LED avant le profil.
+    pub intro: bool,
+    /// Profil choisi à l'allumage ; vide : le dernier utilisé.
+    pub start_on: String,
     pub zones: BTreeMap<String, ZoneCfg>,
     /// Écrans du PC, par identifiant de [`crate::screens::detect`].
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -596,6 +600,8 @@ impl Default for Config {
             updates: false,
             profiles: presets(),
             rules: vec![],
+            intro: true,
+            start_on: String::new(),
             zones: BTreeMap::new(),
             screens: BTreeMap::new(),
         };
@@ -620,6 +626,9 @@ impl Config {
         }
         if !self.profiles.iter().any(|p| p.name == self.active) {
             self.active = self.profiles[0].name.clone();
+        }
+        if !self.profiles.iter().any(|p| p.name == self.start_on) {
+            self.start_on.clear();
         }
         let mut n = 0;
         self.zones.retain(|k, z| {
@@ -677,6 +686,14 @@ impl Config {
         }
     }
 
+    /// À l'allumage : passe au profil prévu. Vrai si quelque chose change.
+    pub fn begin(&mut self) -> bool {
+        let go = !self.start_on.is_empty() && self.active != self.start_on && self.profiles.iter().any(|p| p.name == self.start_on);
+        if go {
+            self.active.clone_from(&self.start_on);
+        }
+        go
+    }
     /// Zones présentes sur la scène.
     pub fn lit(&self) -> impl DoubleEndedIterator<Item = (&String, &ZoneCfg)> {
         self.zones.iter().filter(|(_, z)| z.enabled && (self.openrgb || z.ext.is_none()))

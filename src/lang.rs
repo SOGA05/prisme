@@ -94,7 +94,7 @@ fn holes<'a>(model: &str, s: &'a str) -> Option<Vec<&'a str>> {
     (out.iter().all(|a| !a.is_empty()) && model.len() > 2 * out.len() + 4).then_some(out)
 }
 /// Noms fournis par Prisme : ils suivent la langue tant que l'utilisateur ne les a pas changés.
-const NAMES: &[&str] = &["Aurore", "Arc-en-ciel", "Braise", "Musique", "Ambiance écran", "Système", "Nuit étoilée", "Blanc fixe", "Mon profil", "Charge CPU", "Mémoire", "Charge GPU"];
+const NAMES: &[&str] = &["Aurore", "Arc-en-ciel", "Braise", "Musique", "Ambiance écran", "Système", "Nuit étoilée", "Blanc fixe", "Mon profil", "Couleur fixe", "Charge CPU", "Mémoire", "Charge GPU"];
 pub fn rename_known(c: &mut Config) {
     let new = |n: &str| NAMES.iter().find(|k| find(k).is_some_and(|e| (0..5).any(|l| pick(e, l) == n))).map(|k| tr(k).to_string());
     for i in 0..c.profiles.len() {
@@ -102,6 +102,9 @@ pub fn rename_known(c: &mut Config) {
         let old = c.profiles[i].name.clone();
         let Some(n) = new(&old).filter(|n| !c.profiles.iter().any(|p| p.name == *n)) else { continue };
         c.rules.iter_mut().filter(|r| r.profile == old).for_each(|r| r.profile.clone_from(&n));
+        if c.start_on == old {
+            c.start_on.clone_from(&n);
+        }
         if c.active == old {
             c.active.clone_from(&n);
         }
@@ -689,6 +692,19 @@ const TEXTS: &[Entry] = &[
     ("Les cartes et le menu prennent la lumière de ton éclairage, et tout bouge plus doucement.", "The cards and the menu pick up the glow of your lighting, and everything moves more smoothly.", "Las tarjetas y el menú reciben la luz de tu iluminación, y todo se mueve con más suavidad.", "Karten und Menü nehmen das Licht deiner Beleuchtung auf, und alles bewegt sich sanfter.", "Os cartões e o menu recebem a luz da sua iluminação, e tudo se move com mais suavidade."),
     ("Une visite guidée", "A guided tour", "Una visita guiada", "Eine Einführungstour", "Um tour guiado"),
     ("Elle se relance quand tu veux depuis Réglages.", "Replay it any time from Settings.", "Puedes repetirla cuando quieras desde Ajustes.", "Du kannst sie jederzeit in den Optionen wiederholen.", "Você pode repeti-lo quando quiser em Ajustes."),
+    ("À l'allumage du PC", "When the PC turns on", "Al encender el PC", "Beim Einschalten des PCs", "Ao ligar o PC"),
+    ("Une lumière fait le tour des LED", "A light runs around the LEDs", "Una luz recorre los LED", "Ein Licht läuft um die LEDs", "Uma luz dá a volta nos LEDs"),
+    ("Puis afficher", "Then show", "Después mostrar", "Danach anzeigen", "Depois mostrar"),
+    ("Le dernier profil utilisé", "The last profile used", "El último perfil usado", "Das zuletzt genutzte Profil", "O último perfil usado"),
+    ("Une couleur fixe...", "A fixed color...", "Un color fijo...", "Eine feste Farbe...", "Uma cor fixa..."),
+    ("Couleur fixe", "Fixed color", "Color fijo", "Feste Farbe", "Cor fixa"),
+    ("Voir le tour", "Play it now", "Ver el recorrido", "Jetzt abspielen", "Ver agora"),
+    ("Le tour part dès l'ouverture de ta session, au réveil du PC et quand tu rallumes l'éclairage. Avant, c'est la carte mère qui commande les LED.", "It plays when you sign in, when the PC wakes up and when you turn the lighting back on. Before that, the motherboard controls the LEDs.", "Se reproduce al iniciar sesión, al reactivar el PC y al volver a encender la iluminación. Antes, la placa base controla los LED.", "Es läuft bei der Anmeldung, beim Aufwachen des PCs und wenn du die Beleuchtung wieder einschaltest. Davor steuert das Mainboard die LEDs.", "Começa ao entrar na sua sessão, ao reativar o PC e ao religar a iluminação. Antes disso, a placa-mãe controla os LEDs."),
+    ("Active « Lancer Prisme avec Windows » pour que le tour parte tout seul à l'ouverture de ta session.", "Turn on “Start Prisme with Windows” so it plays by itself when you sign in.", "Activa «Iniciar Prisme con Windows» para que empiece solo al iniciar sesión.", "Aktiviere „Prisme mit Windows starten“, damit es bei der Anmeldung von selbst läuft.", "Ative «Iniciar o Prisme com o Windows» para que comece sozinho ao entrar na sua sessão."),
+    ("Un tour de lumière à l'allumage", "A lap of light at power-on", "Un recorrido de luz al encender", "Eine Lichtrunde beim Einschalten", "Uma volta de luz ao ligar"),
+    ("Quand le PC démarre, se réveille ou que tu rallumes l'éclairage, une lumière fait le tour de tes LED puis laisse place à ton profil.", "When the PC starts, wakes up or you turn the lighting back on, a light runs around your LEDs, then your profile takes over.", "Cuando el PC arranca, se reactiva o vuelves a encender la iluminación, una luz recorre tus LED y deja paso a tu perfil.", "Wenn der PC startet, aufwacht oder du die Beleuchtung wieder einschaltest, läuft ein Licht um deine LEDs, dann folgt dein Profil.", "Quando o PC liga, é reativado ou você religa a iluminação, uma luz dá a volta nos seus LEDs e dá lugar ao seu perfil."),
+    ("Ta couleur de départ", "Your starting color", "Tu color de inicio", "Deine Startfarbe", "Sua cor inicial"),
+    ("Dans Réglages, choisis la couleur fixe ou le profil qui s'affiche après le tour.", "In Settings, choose the fixed color or the profile shown after the lap.", "En Ajustes, elige el color fijo o el perfil que aparece después del recorrido.", "Wähle in den Optionen die feste Farbe oder das Profil, das nach der Runde erscheint.", "Em Ajustes, escolha a cor fixa ou o perfil que aparece depois da volta."),
     ("Ouvrir Prisme", "Open Prisme", "Abrir Prisme", "Prisme öffnen", "Abrir o Prisme"),
     ("Éclairage allumé", "Lights on", "Luces encendidas", "Licht an", "Luzes acesas"),
     ("Quitter", "Quit", "Salir", "Beenden", "Sair"),

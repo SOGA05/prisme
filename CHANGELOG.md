@@ -1,5 +1,10 @@
 # Historique
 
+## 0.10.0
+
+- **Tour de lumière à l'allumage** : au démarrage de Prisme, au réveil du PC et quand on rallume l'éclairage, une lumière fait le tour de toutes les LED, puis laisse place au profil. Réglages, « À l'allumage du PC » pour le couper ou le revoir.
+- **Profil ou couleur fixe de départ** : choisis ce qui s'affiche après le tour, ou garde le dernier profil utilisé.
+
 ## 0.9.0
 
 - **Dix effets de plus**, 44 au total : Prisme, Tourbillon, Kaléidoscope, Galaxie, Lampe à lave, Battement de cœur, Double hélice, Feux d'artifice, Lucioles et Gyrophare. La galerie les range mieux.

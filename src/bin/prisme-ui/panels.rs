@@ -154,6 +154,9 @@ impl App {
             self.cfg.active = n.clone();
         }
         self.cfg.rules.iter_mut().filter(|r| r.profile == old).for_each(|r| r.profile = n.clone());
+        if self.cfg.start_on == old {
+            self.cfg.start_on = n.clone();
+        }
         self.cfg.profiles[i].name = n;
     }
 
@@ -625,6 +628,7 @@ impl App {
                     d.custom_formatter(|v, _| if v < 1.0 { tr("jamais").into() } else { format!("{v:.0} min") })
                 });
             });
+            group(ui, "À l'allumage du PC", |ui| self.power_on(ui));
             group(ui, "Affichage", |ui| {
                 if row(ui, "Langue", |ui| combo(ui, "Langue", &mut self.cfg.lang, Lang::ALL, Lang::label)) {
                     lang::set(self.cfg.lang);
@@ -662,6 +666,45 @@ impl App {
                     self.browse(&Config::dir().to_string_lossy());
                 }
             });
+        });
+    }
+
+    /// Tour d'allumage, puis profil ou couleur fixe.
+    fn power_on(&mut self, ui: &mut Ui) {
+        toggle(ui, &mut self.cfg.intro, "Une lumière fait le tour des LED");
+        row(ui, "Puis afficher", |ui| {
+            let last = tr("Le dernier profil utilisé");
+            let shown = if self.cfg.start_on.is_empty() { last.to_string() } else { self.cfg.start_on.clone() };
+            let r = ComboBox::from_id_salt("allumage").width(FIELD_W).height(420.0).selected_text(shown).truncate().show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.cfg.start_on, String::new(), last);
+                if ui.button(tr("Une couleur fixe...")).clicked() {
+                    let name = self.unique(tr("Couleur fixe"));
+                    self.cfg.profiles.push(Profile { name: name.clone(), layers: vec![Layer::new(Effect::Solid)], ..Default::default() });
+                    self.cfg.start_on = name;
+                    self.step = true;
+                    ui.close();
+                }
+                ui.separator();
+                for p in &self.cfg.profiles {
+                    ui.selectable_value(&mut self.cfg.start_on, p.name.clone(), &p.name);
+                }
+            });
+            named(&r.response, accesskit::Role::ComboBox, "Puis afficher");
+        });
+        // une simple couleur se choisit ici même
+        let on = &self.cfg.start_on;
+        if let Some([l]) = self.cfg.profiles.iter_mut().find(|p| p.name == *on).map(|p| &mut p.layers[..]) {
+            if let (Effect::Solid, Some(s)) = (l.effect, l.palette.first_mut()) {
+                row(ui, "Couleur", |ui| named(&ui.color_edit_button_srgb(&mut s.color), accesskit::Role::ColorWell, "Couleur"));
+            }
+        }
+        if btn(ui, tr("Voir le tour")).clicked() {
+            self.ipc.replay_intro();
+        }
+        hint(ui, if self.autostart {
+            "Le tour part dès l'ouverture de ta session, au réveil du PC et quand tu rallumes l'éclairage. Avant, c'est la carte mère qui commande les LED."
+        } else {
+            "Active « Lancer Prisme avec Windows » pour que le tour parte tout seul à l'ouverture de ta session."
         });
     }
 

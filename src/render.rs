@@ -698,6 +698,44 @@ fn blend(m: Blend, b: V, s: V, a: f32) -> V {
     std::array::from_fn(|i| lerp(b[i], f(b[i], s[i]), a))
 }
 
+/// Tour d'allumage : une lumière part du haut, fait le tour des LED et laisse le profil derrière elle.
+#[derive(Default)]
+pub struct Intro {
+    t: f32,
+    waited: f32,
+}
+impl Intro {
+    const SPEED: f32 = 0.6; // tours par seconde
+    const TAIL: f32 = 0.4;
+    const LEAD: f32 = 0.05;
+    /// Avance et recouvre l'image. `ready` : les appareils répondent ; sinon on patiente un peu, dans le noir.
+    /// Vrai quand le tour est fini.
+    pub fn play(&mut self, leds: &[Led], frame: &mut [V], dt: f32, ready: bool) -> bool {
+        self.waited += dt;
+        if ready || self.waited > 2.0 {
+            self.t += dt;
+        }
+        let head = self.t * Self::SPEED - Self::LEAD;
+        if head >= 1.0 + Self::TAIL {
+            return true;
+        }
+        let edge = |f: fn(&Led) -> f32| leds.iter().map(f).fold((f32::MAX, f32::MIN), |a, v| (a.0.min(v), a.1.max(v)));
+        let mid = |(a, b): (f32, f32)| (a + b) / 2.0;
+        let (cx, cy) = (mid(edge(|l| l.x)), mid(edge(|l| l.y)));
+        for (l, c) in leds.iter().zip(frame) {
+            let at = ((l.x - cx).atan2(cy - l.y) / TAU).rem_euclid(1.0);
+            let behind = head - at;
+            *c = if behind < 0.0 {
+                [smooth(-Self::LEAD, 0.0, behind); 3]
+            } else {
+                let trail = mix([1.0; 3], expr::hsv(at, 1.0, 1.0), smooth(0.0, 0.1, behind));
+                mix(trail, *c, smooth(0.1, Self::TAIL, behind))
+            };
+        }
+        false
+    }
+}
+
 /// Applique étalonnage et luminosité, et convertit en octets.
 pub fn finish(leds: &[Led], frame: &[V], cfg: &Config, master: f32, out: &mut Vec<Rgb>) {
     out.clear();
@@ -733,6 +771,42 @@ mod tests {
             screen: vec![[0.2, 0.5, 0.9]; SW * SH],
             hits: vec![Hit { hw: 66, age: 0.05, fresh: true }],
         }
+    }
+    #[test]
+    fn tour_d_allumage() {
+        let leds = crate::layout::build(&Config::default());
+        let goal = [0.1, 0.2, 0.3];
+        let mut i = Intro::default();
+        let mut peak = vec![0.0f32; leds.len()];
+        let mut first = vec![0; leds.len()];
+        // tant que rien n'est branché, tout reste éteint et le tour ne commence pas
+        let mut f = vec![goal; leds.len()];
+        assert!(!i.play(&leds, &mut f, 0.5, false) && f.iter().flatten().all(|v| *v == 0.0));
+        let mut n = 0;
+        loop {
+            n += 1;
+            let mut f = vec![goal; leds.len()];
+            let end = i.play(&leds, &mut f, 1.0 / 30.0, true);
+            assert!(f.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
+            for (k, c) in f.iter().enumerate() {
+                peak[k] = peak[k].max(c[0].max(c[1]).max(c[2]));
+                if first[k] == 0 && c[0] > 0.0 {
+                    first[k] = n;
+                }
+            }
+            if end {
+                assert!(f.iter().all(|c| *c == goal), "le profil reste seul à la fin");
+                break;
+            }
+        }
+        assert!((60..90).contains(&n), "{n} images");
+        assert!(peak.iter().all(|p| *p > 0.8), "chaque LED est touchée");
+        let (a, b) = (first.iter().min().unwrap(), first.iter().max().unwrap());
+        assert!(b - a > 40, "les LED s'allument l'une après l'autre");
+        // sans aucun appareil qui répond, il part quand même
+        let mut i = Intro::default();
+        assert!((0..200).any(|_| i.play(&leds, &mut vec![goal; leds.len()], 1.0 / 30.0, false)));
+        assert!(!Intro::default().play(&[], &mut [], 0.1, true));
     }
     /// Une vitesse négative inverse le mouvement, elle ne l'accélère pas.
     #[test]

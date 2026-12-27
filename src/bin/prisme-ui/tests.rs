@@ -660,6 +660,10 @@ fn captures() {
             (a.cfg.seen, a.news) = ("0.8.0".into(), true);
         }));
         s.spawn(|| shot("galerie-longue", "", vec2(1280.0, 1700.0), false, &|a| (a.tab, a.pick) = (Tab::Layer, Some(Pick::Add))));
+        s.spawn(|| shot("allumage", "", std, false, &|a| {
+            (a.tab, a.autostart) = (Tab::Settings, true);
+            a.cfg.start_on = "Blanc fixe".into();
+        }));
         s.spawn(|| shot("petit", "", vec2(1020.0, 660.0), false, &|a| a.tab = Tab::Layer));
         s.spawn(|| shot("galerie", "", std, false, &|a| (a.tab, a.pick) = (Tab::Layer, Some(Pick::Add))));
         s.spawn(|| shot("aucun", "", std, false, &|a| a.screens.found.clear()));
@@ -879,6 +883,10 @@ fn tout_est_traduit() {
         all.extend(view(&|a| a.add_profile("X2", vec![])));
         all.extend(view(&|a| a.tab = Tab::Devices));
         all.extend(view(&|a| a.tab = Tab::Settings));
+        all.extend(view(&|a| {
+            (a.tab, a.autostart) = (Tab::Settings, true);
+            a.cfg.start_on = a.cfg.profiles.iter().find(|p| p.layers[0].effect == Effect::Solid && p.layers.len() == 1).unwrap().name.clone();
+        }));
         for (ddr, on) in [(4, false), (4, true), (5, true)] {
             all.extend(view(&|a| {
                 a.tab = Tab::Devices;
@@ -1030,6 +1038,29 @@ fn nouveautes_une_seule_fois_par_version() {
     h.get_by_label(&title);
     click(&mut h, "Compris");
     assert!(h.query_by_label(&title).is_none());
+    check(&h);
+}
+#[test]
+fn couleur_fixe_a_l_allumage() {
+    let mut h = open_with(vec2(1280.0, 1200.0), |a| a.tab = Tab::Settings);
+    let active = h.state().cfg.active.clone();
+    h.get_by_role_and_label(accesskit::Role::ComboBox, "Puis afficher").click();
+    h.run_steps(6);
+    click(&mut h, "Une couleur fixe...");
+    let c = h.state().cfg.clone();
+    assert_eq!((c.start_on.as_str(), &c.active), ("Couleur fixe", &active), "l'éclairage en cours ne bouge pas");
+    h.get_by_role_and_label(accesskit::Role::ColorWell, "Couleur");
+    let mut next = h.state().ipc.get_config().unwrap().1;
+    assert!(next.begin() && next.active == "Couleur fixe" && !next.begin());
+    assert!(next.profiles.last().unwrap().layers[0].effect == Effect::Solid);
+    // profil supprimé : retour au dernier utilisé
+    next.profiles.pop();
+    next.active = active.clone();
+    next.normalize();
+    assert!(next.start_on.is_empty() && !next.begin() && next.active == active);
+    // une configuration d'avant reçoit le tour, sans changer de profil
+    let old: Config = serde_json::from_str("{}").unwrap();
+    assert!(old.intro && old.start_on.is_empty());
     check(&h);
 }
 /// Une fenêtre qui attend une réponse passe avant la visite.

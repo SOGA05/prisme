@@ -99,6 +99,9 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
     let (mut running, mut dirty): (usize, Option<Instant>) = (usize::MAX, None);
     let (mut keys_on, mut hot_on) = (false, false);
     let mut master = 0.0f32;
+    // tour d'allumage : au démarrage, au réveil et quand on rallume ; il attend que les LED soient permises
+    let mut intro = cfg.intro.then(Intro::default);
+    let mut lit = cfg.enabled;
     let mut out: Vec<Rgb> = vec![];
     let mut last = Instant::now();
     let mut next = Instant::now();
@@ -116,12 +119,15 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
                 let due = -(wait as i64 * 10);
                 let _ = SetWaitableTimer(timer, &due, 0, None, None, false);
             }
-            let hs = [ipc.quit, ipc.reload, sh.wake, timer];
+            let hs = [ipc.quit, ipc.reload, sh.wake, timer, ipc.intro];
             let ev = WaitForMultipleObjects(&hs, false, if wait == 0 { 0 } else { 6000 });
             if ev == WAIT_OBJECT_0 {
                 break;
             }
             reloaded = ev.0 == WAIT_OBJECT_0.0 + 1;
+            if ev.0 == WAIT_OBJECT_0.0 + 4 {
+                intro = Some(Intro::default());
+            }
             if reloaded {
                 if let Some((_, c)) = ipc.get_config() {
                     if !c.resized().is_empty() {
@@ -159,6 +165,11 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
             (s.exe.clone(), s.locked, std::mem::take(&mut s.resumed), std::mem::take(&mut s.cmds))
         };
         if resumed {
+            if cfg.begin() {
+                ipc.put_config(&cfg, false);
+                dirty = Some(now);
+            }
+            intro = cfg.intro.then(Intro::default);
             kb.reopen();
             mobo.reopen();
             if let Some(a) = &mut aio {
@@ -227,6 +238,10 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
             sh.iso.store(cfg.iso, Relaxed);
         }
 
+        if cfg.enabled && !lit && cfg.intro {
+            intro = Some(Intro::default());
+        }
+        lit = cfg.enabled;
         let idle = cfg.idle_minutes > 0 && unsafe {
             let mut li = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
             GetLastInputInfo(&mut li).as_bool() && GetTickCount().wrapping_sub(li.dwTime) > cfg.idle_minutes * 60_000
@@ -279,7 +294,15 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
         if !dark || master > 0.0 {
             // après une longue pause, l'animation reprend sans bond
             let t = Instant::now();
-            let f = r.render(dt.min(0.1), &inp).to_vec();
+            let mut f = r.render(dt.min(0.1), &inp).to_vec();
+            if let (Some(i), 0) = (&mut intro, off) {
+                let ready = cfg.lit().filter(|(id, z)| z.ext.is_none() && *id != AL80 && *id != AIO).all(|(id, _)| if id == "kb" { kb.connected() } else { mobo.connected() });
+                // l'image part du noir : pas besoin de monter en douceur
+                master = 1.0;
+                if i.play(&r.leds, &mut f, dt.min(0.1), ready) {
+                    intro = None;
+                }
+            }
             finish(&r.leds, &f, &cfg, master * master * cfg.brightness, &mut out);
             ema_us += (t.elapsed().as_secs_f32() * 1e6 - ema_us) * 0.05;
             frames += 1;
@@ -302,7 +325,7 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
             o.frame(Some(ext));
         }
 
-        let busy = master != goal || (off == 0 && (need.animated || r.fading() || (need.keys && !hits.is_empty())));
+        let busy = master != goal || (off == 0 && (intro.is_some() || need.animated || r.fading() || (need.keys && !hits.is_empty())));
         sh.animating.store(busy, Relaxed);
         if now - fps_at >= Duration::from_secs(1) {
             fps = frames as f32 / (now - fps_at).as_secs_f32();
@@ -576,6 +599,7 @@ fn main() -> windows::core::Result<()> {
         cfg.settle(AIO);
         cfg.openrgb = d == Detected::default();
     }
+    cfg.begin();
     unsafe {
         ResetEvent(ipc.quit)?;
         ipc.put_config(&cfg, false);

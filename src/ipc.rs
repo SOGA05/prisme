@@ -54,6 +54,8 @@ pub struct Ipc {
     p: *mut Shm,
     pub reload: HANDLE,
     pub quit: HANDLE,
+    /// La fenêtre demande à revoir le tour d'allumage.
+    pub intro: HANDLE,
 }
 unsafe impl Send for Ipc {}
 unsafe impl Sync for Ipc {}
@@ -103,6 +105,11 @@ pub fn engine_running() -> bool {
 }
 
 impl Ipc {
+    pub fn replay_intro(&self) {
+        unsafe {
+            let _ = SetEvent(self.intro);
+        }
+    }
     pub fn open() -> Result<Ipc> {
         Self::named(&space())
     }
@@ -121,6 +128,7 @@ impl Ipc {
                 p: v.Value as *mut Shm,
                 reload: CreateEventW(None, false, false, &name("Reload"))?,
                 quit: CreateEventW(None, true, false, &name("Quit"))?,
+                intro: CreateEventW(None, false, false, &name("Intro"))?,
             })
         }
     }
@@ -202,7 +210,7 @@ impl Drop for Ipc {
     fn drop(&mut self) {
         unsafe {
             let _ = UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: self.p as _ });
-            for h in [self.map, self.lock, self.reload, self.quit] {
+            for h in [self.map, self.lock, self.reload, self.quit, self.intro] {
                 let _ = CloseHandle(h);
             }
         }
