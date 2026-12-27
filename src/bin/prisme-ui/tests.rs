@@ -1,5 +1,6 @@
 //! Tests de l'interface complète, sans fenêtre, sans moteur et sans toucher à la configuration.
 use super::*;
+use prisme::rivals::by_id;
 use prisme::screens::canvas::bounds;
 use prisme::screens::{layouts, Back, Found, Info, Link as ScreenLink, Look, Panel, Phase, Screen, State, Stored, PANEL_INFOS, PANEL_MAX};
 use egui_kittest::kittest::Queryable;
@@ -555,6 +556,35 @@ fn captures() {
             a.cfg.openrgb = true;
             a.leds.clear();
         }));
+        s.spawn(|| shot("autres", "", std, false, &|a| {
+            a.tab = Tab::Layer;
+            a.others.propose(["msi", "razer", "corsair"].into_iter().filter_map(by_id).collect(), &Config::default());
+        }));
+        s.spawn(|| shot("touches", "", std, false, &|a| {
+            a.tab = Tab::Devices;
+            a.brush = [255, 42, 26];
+            a.open_solo("kb");
+            let i = a.cur();
+            let o = a.cfg.profiles[i].own.entry("kb".into()).or_default();
+            for k in ["2:2", "3:1", "3:2", "3:3"] {
+                o.leds.insert(format!("kb:{k}"), OwnLed { color: [255, 42, 26], mode: LedMode::Fixed });
+            }
+        }));
+        s.spawn(|| shot("bande", "", vec2(1020.0, 660.0), false, &|a| {
+            a.tab = Tab::Devices;
+            a.open_solo("dled1");
+            let i = a.cur();
+            a.cfg.profiles[i].own.insert("dled1".into(), Own { alone: true, effect: Some(Layer::new(Effect::Fire)), ..Default::default() });
+        }));
+        s.spawn(|| shot("prise", "", std, false, &|a| {
+            a.tab = Tab::Devices;
+            a.found = (false, false);
+            a.cfg.zones.values_mut().for_each(|z| z.enabled = false);
+            a.cfg.openrgb = true;
+            a.cfg.zones.insert("orgb:C:0".into(), header(0));
+            a.cfg.zones.insert("orgb:C:1".into(), ZoneCfg { y: 0.2, ..header(24) });
+            a.leds = layout::build(&a.cfg);
+        }));
         s.spawn(|| shot("lcd", LCD, std, true, &|a| { a.cfg.screens.insert(LCD.into(), layout(0, Back::Gradient)); }));
         s.spawn(|| shot("large", "win-1", vec2(1020.0, 660.0), true, &|a| { a.cfg.screens.insert("win-1".into(), layout(1, Back::Lights)); }));
         s.spawn(|| shot("nzxt", "usb-1e71-300c", std, false, &|_| {}));
@@ -570,6 +600,108 @@ fn captures() {
             a.cfg.screens.insert("tryx".into(), Screen { on: true, panel: Panel { infos: vec![Info::Cpu, Info::GpuTemp, Info::Time], ..Default::default() }, ..Default::default() });
         }));
     });
+}
+
+/// Prise ARGB d'une carte mère vue par OpenRGB.
+fn header(leds: u32) -> ZoneCfg {
+    let ext = Ext { device: "MSI MAG B650".into(), zone: "JRAINBOW1".into(), range: (0, 240), size: leds, ..Default::default() };
+    ZoneCfg { x: 0.05, y: 0.05, w: 0.4, h: 0.05, leds, ext: Some(ext), ..Default::default() }
+}
+/// Centre d'une LED à l'écran.
+fn spot(h: &H, id: &str) -> Pos2 {
+    let a = h.state();
+    let l = a.leds.iter().find(|l| l.id == id).unwrap();
+    a.scene.min + vec2(l.x, l.y) * a.scene.width()
+}
+#[test]
+fn peindre_touche_par_touche() {
+    let mut h = open_with(vec2(1280.0, 820.0), |a| a.tab = Tab::Devices);
+    let wide = h.state().scene.width();
+    h.query_all_by_label("Personnaliser").next().unwrap().click();
+    h.run_steps(30);
+    assert_eq!(h.state().solo.as_deref(), Some("kb"));
+    assert!(h.state().scene.width() > wide, "la scène s'approche de l'appareil");
+    click(&mut h, "#00d5ff");
+    click(&mut h, "À la frappe");
+    let own = |h: &H| { let a = h.state(); a.cfg.profiles[a.cur()].own.get("kb").cloned().unwrap_or_default() };
+    // un geste rapide de A à P ne saute aucune touche
+    let (from, to) = (spot(&h, "kb:2:1"), spot(&h, "kb:2:10"));
+    drag(&mut h, from, to);
+    for c in 1..=10 {
+        assert_eq!(own(&h).leds.get(&format!("kb:2:{c}")), Some(&OwnLed { color: [0, 0xd5, 255], mode: LedMode::Press }), "touche {c}");
+    }
+    assert_eq!(own(&h).leds.len(), 10);
+    let (_, sent) = h.state().ipc.get_config().unwrap();
+    assert!(sent.profiles.iter().any(|p| p.own.contains_key("kb")), "le moteur reçoit les touches");
+    check(&h);
+    // tout effacer ne laisse pas de réglage vide derrière lui
+    click(&mut h, "Tout effacer");
+    assert!(!h.state().cfg.profiles[h.state().cur()].own.contains_key("kb"));
+    click(&mut h, "Un effet rien que pour lui");
+    assert!(own(&h).alone && own(&h).effect.is_some());
+    click(&mut h, "Retour aux appareils");
+    h.run_steps(30);
+    assert!(h.state().solo.is_none() && (h.state().scene.width() - wide).abs() < 1.0);
+    check(&h);
+}
+#[test]
+fn quitter_un_appareil_eteint() {
+    let mut h = open_with(vec2(1280.0, 820.0), |a| {
+        a.tab = Tab::Devices;
+        a.open_solo("kb");
+    });
+    assert!(h.state().solo.is_some());
+    h.state_mut().cfg.zones.get_mut("kb").unwrap().enabled = false;
+    h.run_steps(6);
+    assert!(h.state().solo.is_none());
+    h.get_by_label("Autres appareils (OpenRGB)");
+}
+#[test]
+fn autres_logiciels_proposes_puis_fermes() {
+    let list: Vec<_> = ["razer", "msi"].into_iter().filter_map(by_id).collect();
+    let l = list.clone();
+    let mut h = open_with(vec2(1280.0, 820.0), move |a| a.others.propose(l, &Config::default()));
+    h.get_by_label("D'autres logiciels RGB sont ouverts");
+    let a = &h.state().others.ask;
+    assert!(a[0].1 && !a[1].1, "un logiciel qui règle des ventilateurs n'est jamais coché d'office");
+    // droits insuffisants : une seconde demande, en administrateur
+    h.state_mut().closed(&list[..1], vec![list[0]], false);
+    h.run_steps(6);
+    h.get_by_label("Fermer en administrateur");
+    h.state_mut().closed(&list[..1], vec![], true);
+    h.run_steps(6);
+    assert!(h.query_by_label("Fermer en administrateur").is_none());
+    h.get_by_label("Razer Synapse est fermé");
+    // « ne plus demander » puis laisser ouvert : le choix est retenu
+    h.state_mut().others.propose(list.clone(), &Config::default());
+    h.run_steps(6);
+    click(&mut h, "MSI Center");
+    click(&mut h, "Ne plus demander");
+    click(&mut h, "Fermer");
+    let c = h.state().cfg.clone();
+    assert!(c.others == prisme::model::Others::Close && list[1].safe(&c) && !by_id("nzxt").unwrap().safe(&c), "accord retenu pour lui seul");
+    h.state_mut().others.quiet = false;
+    h.state_mut().others.propose(list, &Config::default());
+    h.run_steps(6);
+    click(&mut h, "Ne plus demander");
+    click(&mut h, "Laisser ouvert");
+    assert!(h.state().cfg.others == prisme::model::Others::Keep && h.state().others.ask.is_empty());
+}
+#[test]
+fn prise_argb_vide_puis_reglee() {
+    let mut h = open_with(vec2(1280.0, 820.0), |a| {
+        a.tab = Tab::Devices;
+        a.cfg.openrgb = true;
+        a.cfg.zones.insert("orgb:C:0".into(), header(0));
+        a.leds = layout::build(&a.cfg);
+    });
+    assert!(h.state().cfg.resized().is_empty() && !h.state().leds.iter().any(|l| &*l.zid == "orgb:C:0"));
+    h.state_mut().cfg.zones.get_mut("orgb:C:0").unwrap().leds = 9999;
+    h.state_mut().send();
+    h.run_steps(4);
+    assert_eq!(h.state().cfg.resized(), [("orgb:C:0".to_string(), 240)], "borné, puis demandé à OpenRGB");
+    assert_eq!(h.state().leds.iter().filter(|l| &*l.zid == "orgb:C:0").count(), 240);
+    check(&h);
 }
 
 /// Tous les textes peints à l'écran.
@@ -601,10 +733,12 @@ fn tout_est_traduit() {
                 edit(a);
             });
             // déplier tout ce qui est replié
-            for t in ["Plus de réglages", "Aide du langage", "Régler", "Les couleurs sautent ?", "Pris en charge, mais non détecté"] {
-                let n = h.query_all_by_label(tr(t)).count();
+            for t in ["Plus de réglages", "Aide du langage", "Régler", "Les couleurs sautent ?", "Un appareil manque ?", "Pris en charge, mais non détecté"] {
+                // une fenêtre posée par-dessus se fermerait au premier clic à côté
+                let n = if h.state().others.ask.is_empty() { h.query_all_by_label(tr(t)).count() } else { 0 };
                 for k in 0..n {
-                    h.query_all_by_label(tr(t)).nth(k).unwrap().click();
+                    let Some(b) = h.query_all_by_label(tr(t)).nth(k) else { break };
+                    b.click();
                     h.run_steps(3);
                 }
             }
@@ -622,6 +756,27 @@ fn tout_est_traduit() {
         all.extend(view(&|a| a.add_profile("X2", vec![])));
         all.extend(view(&|a| a.tab = Tab::Devices));
         all.extend(view(&|a| a.tab = Tab::Settings));
+        all.extend(view(&|a| {
+            a.others.propose(["msi", "razer", "corsair"].into_iter().filter_map(by_id).collect(), &Config::default());
+        }));
+        all.extend(view(&|a| {
+            a.others.propose(vec![by_id("msi").unwrap()], &Config::default());
+            a.others.admin = true;
+        }));
+        all.extend(view(&|a| {
+            a.tab = Tab::Devices;
+            a.cfg.zones.insert("orgb:C:0".into(), header(0));
+        }));
+        for zone in ["kb", "dled1"] {
+            all.extend(view(&|a| {
+                a.tab = Tab::Devices;
+                a.brush_mode = LedMode::Press;
+                a.open_solo(zone);
+                a.cfg.zones.get_mut("kb").unwrap().enabled = true;
+                let i = a.cur();
+                a.cfg.profiles[i].own.insert("kb".into(), Own { alone: true, effect: Some(Layer::new(Effect::Wave)), ..Default::default() });
+            }));
+        }
         all.extend(view(&|a| a.pick = Some(Pick::Add)));
         all.extend(view(&|a| a.pick = Some(Pick::Profile)));
         all.extend(view(&|a| a.import = Some((String::new(), String::new()))));
@@ -648,7 +803,7 @@ fn tout_est_traduit() {
         let french = &runs[0].1;
         assert!(french.len() > 150, "{}", french.len());
         // un texte identique au français n'est normal que si le tableau le dit, ou si c'est un nom propre
-        let proper = ["Prisme", "Wooting", "OpenRGB", "TRYX", "D_LED", "LED_", "ISO", "ANSI", "X1", "X2", "sni", "http", "Français", " ms", "AZERTY", "NZXT", "Kraken", "Thermalright 480", "Petit écran", "Alt", "Esc", "Mode", "Pause", "Tab", "Win"];
+        let proper = ["MSI", "Razer", "iCUE", "Prisme", "Wooting", "OpenRGB", "TRYX", "D_LED", "LED_", "ISO", "ANSI", "X1", "X2", "sni", "http", "Français", " ms", "AZERTY", "NZXT", "Kraken", "Thermalright 480", "Petit écran", "Alt", "Esc", "Mode", "Pause", "Tab", "Win"];
         let mut bad = vec![];
         for (l, texts) in &runs[1..] {
             lang::set(*l);

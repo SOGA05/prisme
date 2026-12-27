@@ -40,6 +40,8 @@ pub struct Status {
     /// 0 allumé, 1 éteint, 2 session verrouillée, 3 inactif
     pub off: u32,
     pub signals: [f32; 8],
+    /// Où en est OpenRGB lancé par Prisme (voir [`crate::server::Phase`]).
+    pub server: u32,
 }
 
 pub struct Ipc {

@@ -38,19 +38,33 @@ impl App {
         let (full, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click_and_drag());
         let s = full.width().min(full.height() / 0.6) * 0.95;
         let r = Rect::from_center_size(full.center(), vec2(s, s * 0.6));
+        let zoom = self.zoom(ui.ctx());
+        let (s, r) = match self.cfg.zones.get(&self.zoomed).filter(|_| zoom > 0.0) {
+            Some(z) => {
+                let near = (full.width() * 0.88 / (z.w * s)).min(full.height() * 0.74 / (z.h * s)).clamp(1.0, 9.0);
+                let k = lerp(1.0..=near, zoom);
+                let c = r.center() - r.min;
+                let to = vec2(z.x + z.w / 2.0, z.y + z.h / 2.0) * s;
+                let eye = c + (to - c) * zoom;
+                (s * k, Rect::from_min_size(full.center() - eye * k, r.size() * k))
+            }
+            None => (s, r),
+        };
         let p = ui.painter().with_clip_rect(full);
         let ctx = ui.ctx().clone();
         self.scene = r;
         let at = |x: f32, y: f32| r.min + vec2(x, y) * s;
         let back = |q: Pos2| ((q.x - r.left()) / s, (q.y - r.top()) / s);
-        let edit = self.tab == Tab::Devices;
+        let edit = self.tab == Tab::Devices && self.solo.is_none();
         let edit_t = anim(&ctx, Id::unique("edition"), edit);
 
+        // les autres appareils s'effacent quand on s'approche de l'un d'eux
+        let seen = |id: &str| if id == self.zoomed { 1.0 } else { 1.0 - zoom };
         // supports des appareils
-        for (id, z) in self.cfg.lit() {
+        for (id, z) in self.cfg.lit().filter(|(id, _)| seen(id) > 0.0) {
             let zr = Rect::from_min_max(at(z.x, z.y), at(z.x + z.w, z.y + z.h));
             let (pad, round) = if matches!(z.kind(id), Kind::Keyboard | Kind::Matrix) { (6.0, 9.0) } else { (3.0, 5.0) };
-            p.rect(zr.expand(pad), round, PLATE, Stroke::new(1.0, Color32::from_gray(38)), StrokeKind::Inside);
+            p.rect(zr.expand(pad), round, PLATE.gamma_multiply(seen(id)), Stroke::new(1.0, Color32::from_gray(38).gamma_multiply(seen(id))), StrokeKind::Inside);
         }
 
         // à l'ouverture, la lumière traverse la scène une seule fois
@@ -61,7 +75,7 @@ impl App {
         }
         let live = self.frame.len() == self.leds.len() && self.status.is_some();
         let color = |i: usize| -> [f32; 3] {
-            let k = reveal(self.leds[i].x);
+            let k = reveal(self.leds[i].x) * seen(&self.leds[i].zid);
             if live { self.frame[i].map(|v| v as f32 / 255.0 * k) } else { [0.0; 3] }
         };
         let mut m = Mesh::default();
@@ -72,41 +86,48 @@ impl App {
             }
         }
         p.add(m);
-        for (i, l) in self.leds.iter().enumerate() {
+        for (i, l) in self.leds.iter().enumerate().filter(|(_, l)| seen(&l.zid) > 0.0) {
             let c = color(i);
             let strip = l.kind == Kind::Strip;
             let rr = Rect::from_center_size(at(l.x, l.y), vec2(l.w, l.h) * s).shrink(if strip { 0.75 } else { 1.25 });
             let round = (rr.width().min(rr.height()) * 0.18).clamp(1.0, 5.0);
             let off = 0.165;
             let face = c.map(|v| off + v * (1.0 - off));
-            p.rect_filled(rr, round, c32(face.map(|v| (v * 255.0) as u8)));
+            let shown = seen(&l.zid);
+            p.rect_filled(rr, round, c32(face.map(|v| (v * 255.0) as u8)).gamma_multiply(shown));
             // reflet du bord supérieur : donne du relief à la touche
             if rr.height() > 14.0 && !strip {
-                p.line_segment([rr.left_top() + vec2(round, 0.5), rr.right_top() + vec2(-round, 0.5)], Stroke::new(1.0, Color32::from_white_alpha(38)));
+                p.line_segment([rr.left_top() + vec2(round, 0.5), rr.right_top() + vec2(-round, 0.5)], Stroke::new(1.0, Color32::from_white_alpha((38.0 * shown) as u8)));
             }
             let label = tr(l.label);
             if !label.is_empty() && rr.width() > 13.0 {
                 let size = (rr.height() * 0.4).min(rr.width() / label.chars().count() as f32 * 1.35).clamp(6.5, 14.0);
                 let lum = face[0] * 0.3 + face[1] * 0.59 + face[2] * 0.11;
                 let col = if lum > 0.5 { Color32::from_black_alpha(200) } else { Color32::from_white_alpha(170) };
-                p.text(rr.center(), Align2::CENTER_CENTER, label, font(size), col);
+                p.text(rr.center(), Align2::CENTER_CENTER, label, font(size), col.gamma_multiply(shown));
             }
         }
         for (id, z) in self.cfg.lit() {
-            let fade = if id == "kb" { edit_t } else { 1.0 };
+            let fade = if id == "kb" { edit_t } else { 1.0 } * seen(id) * (1.0 - zoom);
             if fade > 0.0 {
                 let name = z.name(id);
                 let room = ((z.w * s / 6.4) as usize).max(5);
                 let text = if z.ext.is_none() && name.chars().count() > room { name.rsplit(' ').next().unwrap_or(&name).to_string() } else { name };
                 p.text(at(z.x, z.y) - vec2(0.0, 7.0), Align2::LEFT_BOTTOM, short(&text, room), font(12.0), DIM.gamma_multiply(fade * 0.9));
+                if z.leds == 0 {
+                    p.text(at(z.x + z.w / 2.0, z.y + z.h / 2.0), Align2::CENTER_CENTER, tr("Combien de LED ?"), font(12.0), WARN.gamma_multiply(fade));
+                }
             }
         }
 
-        if self.leds.is_empty() {
+        if self.solo.is_some() {
+            self.paint_leds(ui, &p, &resp, s, &at, &back);
+        }
+        if self.leds.is_empty() && self.cfg.lit().next().is_none() {
             let c = full.center();
             p.text(c - vec2(0.0, 30.0), Align2::CENTER_CENTER, tr("Aucun appareil à éclairer"), bold(20.0), TEXT);
             // deux lignes au besoin : la fenêtre peut être étroite
-            let mut job = text::LayoutJob::simple(tr("La plupart des appareils passent par OpenRGB, un logiciel gratuit à ouvrir à côté de Prisme.").into(), font(14.0), DIM, (full.width() - 40.0).min(420.0));
+            let mut job = text::LayoutJob::simple(tr("La plupart des appareils passent par OpenRGB, un logiciel gratuit que Prisme installe et lance pour toi.").into(), font(14.0), DIM, (full.width() - 40.0).min(420.0));
             job.halign = Align::Center;
             p.galley(c - vec2(0.0, 14.0), p.layout_job(job), DIM);
             if !edit && ui.put(Rect::from_center_size(c + vec2(0.0, 48.0), vec2(170.0, 30.0)), Button::new(tr("Voir les appareils"))).clicked() {

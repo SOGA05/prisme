@@ -31,6 +31,8 @@ Une source (son, écran, capteurs, clavier) n'est lue que si le profil actif en 
 | `src/expr.rs` | Langage des scripts |
 | `src/devices.rs` | Pilotes directs et fils d'envoi |
 | `src/openrgb.rs` | Pont vers OpenRGB |
+| `src/server.rs` | Installe, lance et arrête OpenRGB |
+| `src/rivals.rs` | Repère et ferme les autres logiciels RGB |
 | `src/inputs.rs` | Son, écran, capteurs |
 | `src/ipc.rs` | Échanges entre le moteur et l'interface |
 | `src/screens/` | Écrans : détection, dessin, médias, pilotes et reprise après un débranchement |
@@ -40,6 +42,8 @@ Une source (son, écran, capteurs, clavier) n'est lue que si le profil actif en 
 | `src/bin/prisme-ui/main.rs` | Interface : fenêtre, annulation, échanges avec le moteur |
 | `src/bin/prisme-ui/stage.rs` | La scène et ses halos |
 | `src/bin/prisme-ui/panels.rs` | Profils, calques, réglages, galerie |
+| `src/bin/prisme-ui/own.rs` | Personnaliser un appareil, LED par LED |
+| `src/bin/prisme-ui/helpers.rs` | Fenêtre des autres logiciels, carte OpenRGB |
 | `src/bin/prisme-ui/screens.rs` | Onglet « Écrans » |
 | `src/bin/prisme-ui/widgets.rs`, `theme.rs` | Composants, couleurs, animations |
 | `src/bin/prisme-ui/preview.rs` | Aperçus animés |

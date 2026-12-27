@@ -503,13 +503,24 @@ impl App {
     // ------------------------------------------------------------ Appareils
 
     pub fn devices(&mut self, ui: &mut Ui) {
+        if self.solo.is_some() {
+            return self.own_panel(ui);
+        }
         let online = self.status.is_some_and(|s| s.orgb != 0);
         let seen = |id: &str| if id == "kb" { self.found.0 } else { self.found.1 };
         let (shown, hidden): (Vec<_>, Vec<_>) =
             self.cfg.zone_ids().into_iter().partition(|id| self.cfg.zones[id].ext.is_some() || self.cfg.zones[id].enabled || seen(id));
         let mut forget = None;
         for id in &shown {
-            if card(ui, |ui| self.zone(ui, id, online)) {
+            let (gone, open) = card(ui, |ui| {
+                let gone = self.zone(ui, id, online);
+                let open = self.cfg.zones[id].enabled && self.cfg.zones[id].leds > 0 && ui.button(tr("Personnaliser")).clicked();
+                (gone, open)
+            });
+            if open {
+                self.open_solo(id);
+            }
+            if gone {
                 forget = Some(id.clone());
             }
         }
@@ -518,19 +529,7 @@ impl App {
             self.cfg.zones.remove(&id);
             self.say(tf("« {} » est retiré", &[&n]), true);
         }
-        card(ui, |ui| {
-            toggle_with(ui, &mut self.cfg.openrgb, "Appareils d'OpenRGB", bold(15.0));
-            let (t, c) = match (self.cfg.openrgb, online) {
-                (false, _) => ("Pour les autres cartes mères (MSI, ASUS, ASRock...), la carte graphique, la mémoire, les ventilateurs, les souris et les autres claviers. OpenRGB est gratuit et doit rester ouvert à côté de Prisme.", DIM),
-                (true, true) if !self.cfg.zones.values().any(|z| z.ext.is_some()) => ("Connecté, mais OpenRGB n'annonce aucune LED. Vérifie que ton matériel y apparaît, et donne un nombre de LED à ses prises ARGB.", WARN),
-                (true, true) => ("Connecté. Choisis ce que tu veux éclairer ci-dessus.", DIM),
-                (true, false) => ("Carte mère MSI, ASUS ou ASRock, carte graphique, souris... : il te faut OpenRGB, un logiciel gratuit. Installe-le, ouvre-le, puis clique sur « Start Server » dans son onglet « SDK Server ».", WARN),
-            };
-            ui.label(RichText::new(tr(t)).color(c).size(13.0));
-            if !online && ui.button(tr("Site d'OpenRGB")).clicked() {
-                self.browse("https://openrgb.org");
-            }
-        });
+        card(ui, |ui| self.bridge(ui, online));
         card(ui, |ui| {
             if !hidden.is_empty() {
                 fold(ui, "Pris en charge, mais non détecté", |ui| {
@@ -542,7 +541,10 @@ impl App {
                 });
             }
             fold(ui, "Les couleurs sautent ?", |ui| {
-                hint(ui, "Un autre logiciel pilote les mêmes LED. Coupe l'éclairage dans GIGABYTE Control Center, Wootility ou SignalRGB.");
+                hint(ui, "Un autre logiciel pilote sans doute les mêmes LED.");
+                if ui.button(tr("Chercher les autres logiciels RGB")).clicked() {
+                    self.others.look(&self.cfg, true, self.live);
+                }
             });
         });
     }
@@ -563,6 +565,12 @@ impl App {
         }
         ui.push_id(id, |ui| {
             ui.multiply_opacity(t);
+            if let Some(r) = z.ext.as_ref().filter(|e| e.resizable()).map(|e| e.range) {
+                row(ui, "LED branchées", |ui| named(&ui.add(DragValue::new(&mut z.leds).range(r.0..=r.1).speed(0.2)), accesskit::Role::SpinButton, "LED branchées"));
+                if z.leds == 0 {
+                    ui.label(RichText::new(tr("Indique combien de LED sont branchées sur cette prise. C'est souvent écrit dans la notice du ventilateur ou de la bande.")).color(WARN).size(13.0));
+                }
+            }
             pct(ui, "Luminosité", &mut z.brightness);
             fold(ui, "Régler", |ui| {
                 if kind == Kind::Strip {
@@ -595,6 +603,7 @@ impl App {
                     win::set_autostart(self.autostart);
                     self.autostart = win::autostart();
                 }
+                row(ui, "Autres logiciels RGB", |ui| combo(ui, "Autres logiciels RGB", &mut self.cfg.others, Others::ALL, Others::label));
                 toggle(ui, &mut self.cfg.off_on_lock, "Éteindre si la session est verrouillée");
                 slider(ui, "Éteindre si le PC est inactif", &mut self.cfg.idle_minutes, 0..=120, false, |d| {
                     d.custom_formatter(|v, _| if v < 1.0 { tr("jamais").into() } else { format!("{v:.0} min") })

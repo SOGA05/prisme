@@ -43,6 +43,8 @@ impl Default for LedMode {
         LedMode::Fixed
     }
 }
+// que faire des autres logiciels RGB ouverts
+choices!(Others { Ask = "Me demander", Close = "Toujours les fermer", Keep = "Les laisser ouverts" });
 choices!(Target { Opacity = "Opacité", Speed = "Vitesse", Scale = "Échelle", Shift = "Teinte de la palette" });
 
 impl Signal {
@@ -323,6 +325,23 @@ pub struct Ext {
     /// Zone que Prisme sait déjà piloter directement (« kb » ou « dled1 »), vide sinon.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub twin: String,
+    /// Prise ARGB : nombres de LED acceptés par OpenRGB, (0, 0) si la taille est fixe.
+    #[serde(skip_serializing_if = "fixed")]
+    pub range: (u32, u32),
+    /// Nombre de LED annoncé par OpenRGB ; un écart avec `ZoneCfg::leds` est une demande de l'utilisateur.
+    #[serde(skip_serializing_if = "fixed_size")]
+    pub size: u32,
+}
+fn fixed(r: &(u32, u32)) -> bool {
+    *r == (0, 0)
+}
+fn fixed_size(n: &u32) -> bool {
+    *n == 0
+}
+impl Ext {
+    pub fn resizable(&self) -> bool {
+        self.range.1 > self.range.0
+    }
 }
 pub const NO_LED: u16 = u16::MAX;
 /// Préfixe des zones OpenRGB.
@@ -340,7 +359,7 @@ impl ZoneCfg {
     pub fn kind(&self, id: &str) -> Kind {
         match &self.ext {
             Some(e) if e.cols > 0 => Kind::Matrix,
-            Some(_) if self.leds > 1 => Kind::Strip,
+            Some(e) if self.leds > 1 || e.resizable() => Kind::Strip,
             Some(_) => Kind::Single,
             None if id == "kb" => Kind::Keyboard,
             None if ZONES.iter().any(|z| z.0 == id && z.2) => Kind::Strip,
@@ -406,6 +425,9 @@ pub struct Config {
     pub hotkeys: bool,
     /// Utilise les appareils d'un serveur OpenRGB lancé sur ce PC.
     pub openrgb: bool,
+    pub others: Others,
+    /// Logiciels réglant aussi des ventilateurs que l'utilisateur a accepté de fermer d'office.
+    pub may_close: Vec<String>,
     /// Animations de la fenêtre de réglage.
     pub animations: bool,
     pub profiles: Vec<Profile>,
@@ -433,6 +455,8 @@ impl Default for Config {
             off_on_lock: true,
             hotkeys: false,
             openrgb: false,
+            others: Others::Ask,
+            may_close: vec![],
             animations: true,
             profiles: presets(),
             rules: vec![],
@@ -473,7 +497,8 @@ impl Config {
         }
         for z in self.zones.values_mut() {
             if let Some(e) = &mut z.ext {
-                z.leds = z.leds.clamp(1, MAX_EXT_LEDS);
+                e.range.1 = e.range.1.min(MAX_EXT_LEDS);
+                z.leds = if e.resizable() { z.leds.clamp(e.range.0, e.range.1) } else { z.leds.clamp(1, MAX_EXT_LEDS) };
                 if e.cols > 256 || e.cells.len() > 8192 || (e.cols > 0 && !e.cells.len().is_multiple_of(e.cols as usize)) {
                     (e.cols, e.cells) = (0, vec![]);
                 }
@@ -536,7 +561,7 @@ impl Config {
             if self.zones.keys().filter(|k| k.starts_with(EXT)).count() >= MAX_EXT {
                 break;
             }
-            let (w, h) = if e.cols > 0 { (0.3, 0.12) } else if leds > 1 { (0.3, 0.03) } else { (0.06, 0.05) };
+            let (w, h) = if e.cols > 0 { (0.3, 0.12) } else if leds > 1 || e.resizable() { (0.3, 0.03) } else { (0.06, 0.05) };
             let mut z = ZoneCfg { enabled: !off(&e), w, h, leds, ext: Some(e), ..Default::default() };
             if z.enabled {
                 self.place(&mut z);
@@ -545,6 +570,10 @@ impl Config {
             changed = true;
         }
         changed
+    }
+    /// Prises ARGB dont l'utilisateur a changé le nombre de LED.
+    pub fn resized(&self) -> Vec<(String, u32)> {
+        self.zones.iter().filter(|(_, z)| z.ext.as_ref().is_some_and(|e| e.resizable() && e.size != z.leds)).map(|(k, z)| (k.clone(), z.leds)).collect()
     }
     /// Pose la zone au premier emplacement libre de la scène, en la réduisant s'il le faut.
     fn place(&self, z: &mut ZoneCfg) {

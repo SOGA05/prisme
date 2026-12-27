@@ -5,6 +5,7 @@ use prisme::inputs::{self, AudioData, Sensors, Source};
 use prisme::ipc::{self, Ipc, Status};
 use prisme::layout::{self, scancode_to_hw};
 use prisme::openrgb::{self, OpenRgb};
+use prisme::{rivals, server::Server};
 use prisme::lang::{self, tr};
 use prisme::model::*;
 use prisme::render::*;
@@ -75,6 +76,11 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
     let mut mobo = Worker::<Mobo>::start("carte-mere");
     // ce fil n'existe que si l'utilisateur active OpenRGB
     let mut orgb: Option<Worker<OpenRgb>> = None;
+    let mut server = Server::default();
+    let mut resize_at: Option<Instant> = None;
+    // au démarrage de Windows, les autres logiciels RGB arrivent un par un : plusieurs passages
+    let born = Instant::now();
+    let mut sweeps = vec![120, 45, 15, 2];
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
     let (mut cost, mut cost_at, mut load) = (self_cost(), Instant::now(), 0.0f32);
     let mut r = Renderer::default();
@@ -98,6 +104,7 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
     let (mut screens, mut screens_at) = (None::<std::process::Child>, Instant::now() - Duration::from_secs(9));
 
     loop {
+        let reloaded;
         unsafe {
             if wait > 0 {
                 let due = -(wait as i64 * 10);
@@ -108,8 +115,12 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
             if ev == WAIT_OBJECT_0 {
                 break;
             }
-            if ev.0 == WAIT_OBJECT_0.0 + 1 {
+            reloaded = ev.0 == WAIT_OBJECT_0.0 + 1;
+            if reloaded {
                 if let Some((_, c)) = ipc.get_config() {
+                    if !c.resized().is_empty() {
+                        resize_at = Some(Instant::now());
+                    }
                     cfg = c;
                     running = usize::MAX;
                     dirty = Some(Instant::now());
@@ -150,6 +161,21 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
         }
         if cfg.openrgb != orgb.is_some() {
             orgb = cfg.openrgb.then(|| Worker::start("openrgb"));
+        }
+        if cfg.others == Others::Close && sweeps.last().is_some_and(|s| born.elapsed().as_secs() >= *s) {
+            sweeps.pop();
+            let c = cfg.clone();
+            std::thread::spawn(move || {
+                let list: Vec<_> = rivals::running(&c).into_iter().filter(|r| r.safe(&c)).collect();
+                rivals::close(&list);
+            });
+        }
+        server.tick(&cfg, orgb.as_ref().is_some_and(|o| o.connected()), cfg.others != Others::Keep, reloaded);
+        // laisser finir la saisie du nombre de LED avant de le transmettre
+        if let (Some(o), true) = (&mut orgb, resize_at.is_some_and(|t| t.elapsed() > Duration::from_millis(700))) {
+            resize_at = None;
+            openrgb::resize(cfg.resized());
+            o.reopen();
         }
         if let Some(z) = orgb.as_ref().and_then(|_| openrgb::take_found()) {
             // OpenRGB voit aussi le matériel que Prisme pilote déjà : ne pas l'allumer deux fois
@@ -277,6 +303,7 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
                     kb_us: kb.send_us(), mobo_us: mobo.send_us(), orgb: orgb.as_ref().is_some_and(|o| o.connected()) as u32,
                     cpu: load, mem: cost.1, running: running as u32, off,
                     signals: [g(Signal::Volume), g(Signal::Bass), g(Signal::Mid), g(Signal::Treble), g(Signal::Cpu), g(Signal::Ram), g(Signal::Gpu), g(Signal::GpuTemp)],
+                    server: server.phase() as u32,
                     tick: 0,
                 },
                 &out,
@@ -290,7 +317,7 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
             (next - now).as_micros().max(500) as u32
         } else {
             next = now;
-            if dirty.is_some() || watching || need.system || cfg.idle_minutes > 0 || !cfg.rules.is_empty() { 1_000_000 } else { 2_500_000 }
+            if dirty.is_some() || resize_at.is_some() || watching || need.system || cfg.idle_minutes > 0 || !cfg.rules.is_empty() { 1_000_000 } else { 2_500_000 }
         };
     }
     if dirty.is_some() {
@@ -496,6 +523,10 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
 
 fn main() -> windows::core::Result<()> {
     let arg = std::env::args().nth(1).unwrap_or_default();
+    if arg == "--fermer" {
+        rivals::close_as_admin(&std::env::args().nth(2).unwrap_or_default());
+        return Ok(());
+    }
     if arg == "--quit" {
         if ipc::engine_running() {
             unsafe { SetEvent(Ipc::open()?.quit)? };

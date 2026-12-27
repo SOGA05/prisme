@@ -1782,7 +1782,7 @@ dependencies = [
 
 [[package]]
 name = "prisme"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "ab_glyph",
  "cryo-core",

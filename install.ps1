@@ -13,6 +13,7 @@ if (Test-Path "$dst\prisme.exe") { & "$dst\prisme.exe" --quit }
 for ($i = 0; $i -lt 50 -and (Get-Process prisme, prisme-ui, prisme-ecrans -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
 if ($Desinstaller) {
     foreach ($f in 'prisme.exe', 'prisme-ui.exe', 'prisme-ecrans.exe', 'prisme-probe.exe') { Remove-Item "$dst\$f" -ErrorAction SilentlyContinue }
+    Remove-Item (Join-Path $env:LOCALAPPDATA 'Prisme\openrgb') -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $lnk -ErrorAction SilentlyContinue
     Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Prisme -ErrorAction SilentlyContinue
     'Prisme est désinstallé.'

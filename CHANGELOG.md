@@ -1,5 +1,12 @@
 # Historique
 
+## 0.4.0
+
+- **OpenRGB sans rien faire** : Prisme l'installe d'un clic, le lance et l'arrête avec lui. Plus besoin d'ouvrir OpenRGB à côté.
+- **Autres logiciels RGB** : au lancement, Prisme repère MSI Center, Armoury Crate, iCUE, SignalRGB et les autres, puis propose de les fermer. Ceux qui règlent aussi des ventilateurs ne sont jamais cochés d'office. Le choix se change dans Réglages.
+- **Personnaliser un appareil** : peins chaque touche ou chaque LED (fixe, qui respire ou à la frappe), ou donne à l'appareil un effet rien que pour lui.
+- Prises ARGB des cartes mères : elles apparaissent même vides, et leur nombre de LED se règle dans Prisme.
+
 ## 0.3.3
 
 - Quand aucun appareil n'est reconnu, Prisme explique quoi faire : les cartes mères MSI, ASUS ou ASRock, les cartes graphiques, les souris et le reste passent par OpenRGB.

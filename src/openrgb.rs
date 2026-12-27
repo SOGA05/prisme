@@ -12,12 +12,15 @@ use std::time::{Duration, Instant};
 pub const ADDR: ([u8; 4], u16) = ([127, 0, 0, 1], 6742);
 const PROTOCOL: u32 = 3;
 const MAX_PACKET: usize = 4 << 20;
+/// Longueur maximale de ces prises dans OpenRGB : toute la bande s'allume, quelle que soit sa taille.
+const ONE_COLOR: u32 = 30;
 
 const COUNT: u32 = 0;
 const DATA: u32 = 1;
 const VERSION: u32 = 40;
 const NAME: u32 = 50;
 const LIST_CHANGED: u32 = 100;
+const RESIZE_ZONE: u32 = 1000;
 const UPDATE_LEDS: u32 = 1050;
 const CUSTOM_MODE: u32 = 1100;
 
@@ -30,6 +33,13 @@ pub type Zone = (String, u32, Ext);
 static FOUND: Mutex<Option<Vec<Zone>>> = Mutex::new(None);
 pub fn take_found() -> Option<Vec<Zone>> {
     FOUND.lock().unwrap().take()
+}
+
+/// Nombres de LED à appliquer à la prochaine connexion : (identifiant de zone, LED).
+static RESIZE: Mutex<Vec<(String, u32)>> = Mutex::new(vec![]);
+/// À suivre d'une reconnexion : la place de toutes les LED de l'appareil peut changer.
+pub fn resize(v: Vec<(String, u32)>) {
+    *RESIZE.lock().unwrap() = v;
 }
 
 struct Device {
@@ -78,12 +88,19 @@ impl<'a> Reader<'a> {
     }
 }
 
+struct ParsedZone {
+    name: String,
+    first: u16,
+    count: u32,
+    range: (u32, u32),
+    cols: u16,
+    cells: Vec<u16>,
+}
 struct Parsed {
     name: String,
     twin: &'static str,
     leds: usize,
-    /// (nom, première LED, nombre, colonnes, cases)
-    zones: Vec<(String, u16, u32, u16, Vec<u16>)>,
+    zones: Vec<ParsedZone>,
     keys: Vec<u16>,
     /// Couleurs actuelles selon OpenRGB.
     colors: Vec<Rgb>,
@@ -112,7 +129,9 @@ fn parse(data: &[u8], proto: u32) -> Option<Parsed> {
     let mut first = 0u32;
     for _ in 0..r.u16()? {
         let zname = r.text()?;
-        r.take(12)?; // type, minimum, maximum
+        r.u32()?; // type
+        let range = (r.u32()?, r.u32()?.min(MAX_EXT_LEDS));
+        let range = if range.1 > range.0 { range } else { (0, 0) };
         let count = r.u32()?;
         let len = r.u16()? as usize;
         let mut m = Reader(r.take(len)?);
@@ -124,7 +143,7 @@ fn parse(data: &[u8], proto: u32) -> Option<Parsed> {
                 cells = m.0.chunks_exact(4).take(w * h).map(|c| u32::from_le_bytes(c.try_into().unwrap()).min(NO_LED as u32) as u16).collect();
             }
         }
-        zones.push((zname, u16::try_from(first).ok()?, count, cols, cells));
+        zones.push(ParsedZone { name: zname, first: u16::try_from(first).ok()?, count, range, cols, cells });
         first = first.checked_add(count)?;
     }
     let mut keys = vec![];
@@ -138,15 +157,19 @@ fn parse(data: &[u8], proto: u32) -> Option<Parsed> {
 }
 
 fn describe(p: &Parsed, name: &str) -> Vec<Zone> {
-    let zones = p.zones.iter().enumerate().filter(|(_, z)| z.2 > 0);
+    // une prise ARGB est annoncée vide tant que personne n'a dit combien de LED y sont branchées
+    let zones = p.zones.iter().enumerate().filter(|(_, z)| z.count > 0 || z.range.1 > 0);
     zones
-        .map(|(i, (zone, first, count, cols, cells))| {
-            let count = (*count).min(MAX_EXT_LEDS);
-            let mut keys: Vec<u16> = p.keys.iter().skip(*first as usize).take(count as usize).copied().collect();
+        .map(|(i, z)| {
+            let count = z.count.min(MAX_EXT_LEDS);
+            let mut keys: Vec<u16> = p.keys.iter().skip(z.first as usize).take(count as usize).copied().collect();
             if keys.iter().all(|k| *k == NO_LED) {
                 keys.clear();
             }
-            (format!("{EXT}{name}:{i}"), count, Ext { device: name.into(), zone: zone.clone(), first: *first, cols: *cols, cells: cells.clone(), keys, twin: p.twin.into() })
+            (format!("{EXT}{name}:{i}"), count, Ext {
+                device: name.into(), zone: z.name.clone(), first: z.first, cols: z.cols, cells: z.cells.clone(), keys, twin: p.twin.into(),
+                range: z.range, size: if z.range.1 > 0 { count } else { 0 },
+            })
         })
         .collect()
 }
@@ -182,14 +205,34 @@ impl OpenRgb {
         o.s.write_all(&packet(0, NAME, b"Prisme\0")).ok()?;
         let n = Reader(&o.ask(0, COUNT, &[])?).u32()?.min(64);
         let mut found = vec![];
+        let sizes = std::mem::take(&mut *RESIZE.lock().unwrap());
         for index in 0..n {
             let req = proto.to_le_bytes();
             let d = o.ask(index, DATA, if proto > 0 { &req } else { &[] })?;
             // un appareil illisible n'empêche pas d'utiliser les autres
-            let Some(p) = parse(&d, proto) else { continue };
+            let Some(mut p) = parse(&d, proto) else { continue };
             // deux barrettes identiques : « RAM », « RAM 2 »
             let base = if p.name.is_empty() { "Appareil" } else { &p.name };
             let name = (1..).map(|i| if i == 1 { base.to_string() } else { format!("{base} {i}") }).find(|n| !o.devices.contains_key(n))?;
+            let mut asked = false;
+            for (i, z) in p.zones.iter().enumerate() {
+                let id = format!("{EXT}{name}:{i}");
+                let want = if z.range.1 > 0 {
+                    sizes.iter().find(|s| s.0 == id).map(|s| s.1.clamp(z.range.0, z.range.1)).filter(|w| *w != z.count)
+                } else {
+                    // Prise d'une seule couleur (cartes MSI) : OpenRGB la cache tant qu'elle n'a pas de taille.
+                    (z.count == 0).then_some(ONE_COLOR)
+                };
+                let Some(want) = want else { continue };
+                let mut b = (i as u32).to_le_bytes().to_vec();
+                b.extend(want.to_le_bytes());
+                o.s.write_all(&packet(index, RESIZE_ZONE, &b)).ok()?;
+                asked = true;
+            }
+            if asked {
+                std::thread::sleep(Duration::from_millis(200));
+                p = parse(&o.ask(index, DATA, if proto > 0 { &req } else { &[] })?, proto)?;
+            }
             found.extend(describe(&p, &name));
             o.devices.insert(name, Device { index, leds: p.leds, colors: p.colors, ready: false });
         }
@@ -325,6 +368,69 @@ mod tests {
         assert_eq!(z[0].2.cells, [0, 1, NO_LED, 2]);
         assert_eq!(z[0].2.keys, [0, 43, NO_LED]);
         assert_eq!((z[1].1, z[1].2.first, z[1].2.keys.len()), (1, 3, 0));
+    }
+    /// Une prise ARGB est annoncée vide : elle doit apparaître, puis prendre la taille demandée.
+    #[test]
+    fn prise_argb() {
+        let board = |n: u32, one: u32| {
+            let mut d = vec![0; 8];
+            for s in ["Carte", "MSI", "", "", "", ""] {
+                text(&mut d, s);
+            }
+            d.extend([0; 6]); // aucun mode
+            d.extend(3u16.to_le_bytes());
+            for (name, v) in [("JRAINBOW1", [1u32, 0, 240, n]), ("Fixe", [1, 8, 8, 8]), ("JRAINBOW2", [0, one, one, one])] {
+                text(&mut d, name);
+                v.iter().for_each(|v| d.extend(v.to_le_bytes()));
+                d.extend(0u16.to_le_bytes());
+            }
+            let all = n + 8 + one;
+            d.extend((all as u16).to_le_bytes());
+            for _ in 0..all {
+                text(&mut d, "LED");
+                d.extend([0; 4]);
+            }
+            d.extend((all as u16).to_le_bytes());
+            d.extend(vec![0; all as usize * 4]);
+            d
+        };
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let mut size = [0; 3];
+            for s in l.incoming() {
+                let mut s = s.unwrap();
+                let mut h = [0u8; 16];
+                while s.read_exact(&mut h).is_ok() {
+                    let f = |i: usize| u32::from_le_bytes(h[i..i + 4].try_into().unwrap());
+                    let mut d = vec![0; f(12) as usize];
+                    s.read_exact(&mut d).unwrap();
+                    let r = match f(8) {
+                        VERSION => 3u32.to_le_bytes().to_vec(),
+                        COUNT => 1u32.to_le_bytes().to_vec(),
+                        DATA => board(size[0], (size[2] > 0) as u32),
+                        RESIZE_ZONE => {
+                            size[d[0] as usize] = u32::from_le_bytes(d[4..].try_into().unwrap());
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    s.write_all(&packet(f(4), f(8), &r)).unwrap();
+                }
+            }
+        });
+        let (_, z) = OpenRgb::connect(addr).unwrap();
+        assert_eq!((z[2].2.zone.as_str(), z[2].1, z[2].2.first), ("JRAINBOW2", 1, 8), "la prise cachée apparaît toute seule");
+        assert_eq!((z[0].1, z[0].2.range, z[0].2.size, z[1].1, z[1].2.range, z[1].2.first), (0, (0, 240), 0, 8, (0, 0), 0));
+        let mut c = crate::model::Config { openrgb: true, ..Default::default() };
+        assert!(c.merge_ext(z, |_| false));
+        c.normalize();
+        assert!(c.resized().is_empty());
+        c.zones.get_mut("orgb:Carte:0").unwrap().leds = 30;
+        resize(c.resized());
+        let (_, z) = OpenRgb::connect(addr).unwrap();
+        assert_eq!((z[0].1, z[1].2.first), (30, 30), "les LED suivantes sont décalées");
+        assert!(c.merge_ext(z, |_| false) && c.resized().is_empty());
     }
     #[test]
     fn donnees_tronquees_ou_corrompues() {

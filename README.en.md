@@ -33,6 +33,7 @@ You don't have to take my word for it: Prisme shows its own cost live, at the bo
 
 - **22 effects** to stack in layers, with 8 blending modes: waves, fire, aurora, rain, audio spectrum, screen ambience, key ripples...
 - **Everything is adjustable**: palettes, speed, scale, angle, center, lit zones.
+- **Key by key**: paint each key or LED, or give a device its own effect.
 - **Reacts** to sound, screen, keys, processor, graphics card and its temperature.
 - **Scripts** to create your own effects in a few lines.
 - **A stage** where you place each device as on your desk: effects flow across your whole setup.
@@ -56,7 +57,7 @@ Download the installer (`Prisme-...-installateur.exe`) from [Releases](../../rel
 |---|---|---|
 | Wooting 80HE | Direct, key by key | Yes |
 | Gigabyte motherboards with the ITE 5702 controller | Direct: D_LED1, D_LED2, LED_C1, LED_C2, LED_CPU | Yes, B550M AORUS ELITE |
-| Everything [OpenRGB](https://openrgb.org) handles: other motherboards (MSI, ASUS, ASRock...), graphics cards, memory, fans, mice, other keyboards | Through OpenRGB, which must stay open | Only with OpenRGB 1.1 and its simulated devices |
+| Everything [OpenRGB](https://openrgb.org) handles: other motherboards (MSI, ASUS, ASRock...), graphics cards, memory, fans, mice, other keyboards | Through OpenRGB, which Prisme installs and runs itself | Only with OpenRGB 1.1 and its simulated devices |
 
 ### Screens
 
@@ -71,7 +72,15 @@ Videos, and anything sent to a TRYX screen, need [ffmpeg](https://ffmpeg.org). P
 
 ### OpenRGB
 
-Open OpenRGB, click "Start Server" in the "SDK Server" tab, then turn on "OpenRGB devices" on Prisme's Devices page. OpenRGB uses its own resources, on top of Prisme's.
+On the Devices page, in the "Other devices (OpenRGB)" card, click "Install OpenRGB". Prisme downloads the official 1.1 release, checks its hash, then runs it without a window and stops it when Prisme quits. If OpenRGB is already open with its server started, Prisme connects to it.
+
+- Memory and some motherboards also need [PawnIO](https://pawnio.eu) and OpenRGB running as administrator. Prisme installs no driver: that step is yours.
+- OpenRGB does not know every model.
+- It uses its own resources, on top of Prisme's.
+
+### Other RGB apps
+
+Two apps on the same LEDs get in each other's way, and some devices may not be found. At startup, Prisme offers to close the ones it knows. It uninstalls nothing and does not change their automatic startup. This choice is in Settings.
 
 Prisme is young. If your hardware works, or doesn't, [say so](../../issues): that is how this table grows.
 
@@ -91,7 +100,7 @@ The last line gives the color, computed for each LED:
 
 ## Privacy and security
 
-- No Internet access. The only possible connection goes to OpenRGB, on your own PC, if you turn it on.
+- Internet is used only if you click "Install OpenRGB", to download it from GitHub. After that, Prisme talks to OpenRGB on your own PC only.
 - Sound, screen and keyboard are only read if the active profile uses them.
 - Typing effects use the position of keys, kept in memory for 4 seconds and never saved.
 - LED drivers write nothing to your devices' permanent memory. A TRYX screen stores your media in its own memory, because that is how it works: Prisme deletes nothing there and never touches the firmware.
@@ -105,4 +114,4 @@ Bugs, ideas, profiles and new devices are all welcome, in English too. The guide
 
 [GPL-3.0 or later](LICENSE). The libraries used are listed in [LICENCES-TIERCES.txt](LICENCES-TIERCES.txt).
 
-Thanks to [OpenRGB](https://openrgb.org) (GPL-2.0 or later) and the [Wooting SDK](https://github.com/WootingKb/wooting-rgb-sdk) (MPL-2.0), whose code helped understand the protocols. The screen drivers come from [Cryo](https://github.com/finshgame3d-ship-it/cryo) (GPL-3.0 or later), and the TRYX screen field numbers from [Tryx-Linux-GUI](https://github.com/DXVSI/Tryx-Linux-GUI) (MIT). Prisme is not affiliated with them, with Gigabyte, or with the screen makers.
+Thanks to [OpenRGB](https://openrgb.org) (GPL-2.0 or later) and the [Wooting SDK](https://github.com/WootingKb/wooting-rgb-sdk) (MPL-2.0), whose code helped understand the protocols. The screen drivers come from [Cryo](https://github.com/finshgame3d-ship-it/cryo) (GPL-3.0 or later), and the TRYX screen field numbers from [Tryx-Linux-GUI](https://github.com/DXVSI/Tryx-Linux-GUI) (MIT). The list of RGB apps to watch owes a lot to [Hypercolor](https://github.com/hyperb1iss/hypercolor) (Apache-2.0) and [Tune Center](https://github.com/Atimaniac/tune-center) (GPL-3.0). Prisme is not affiliated with them, with Gigabyte, or with the screen makers.

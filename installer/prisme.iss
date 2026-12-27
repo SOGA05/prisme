@@ -70,6 +70,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; l'option peut aussi avoir été activée depuis Prisme : la retirer dans tous les cas
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Prisme"; Flags: uninsdeletevalue
 
+[UninstallDelete]
+; copie d'OpenRGB installée par Prisme
+Type: filesandordirs; Name: "{localappdata}\Prisme\openrgb"
+
 [Run]
 Filename: "{app}\prisme.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\prisme.exe"; Parameters: "--tray"; Flags: nowait; Check: WizardSilent
