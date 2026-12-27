@@ -137,7 +137,7 @@ impl App {
             ui.horizontal(|ui| {
                 // la version portable se remplace à la main
                 let can = update::installed() || !self.live;
-                if can && ui.button(RichText::new(tr("Mettre à jour")).font(bold(14.0))).clicked() && self.live {
+                if can && primary(ui, tr("Mettre à jour")).clicked() && self.live {
                     let (tx, rx) = channel();
                     let p = Arc::new(AtomicU32::new(0));
                     let q = p.clone();
@@ -145,7 +145,7 @@ impl App {
                     std::thread::spawn(move || tx.send(update::install(&r, &q)));
                     self.updates.job = Some((rx, p));
                 }
-                if ui.button(tr("Voir les nouveautés")).clicked() {
+                if btn(ui, tr("Voir les nouveautés")).clicked() {
                     self.browse(update::PAGE);
                 }
             });
@@ -154,7 +154,7 @@ impl App {
                 ui.spinner();
                 ui.label(RichText::new(tr("Recherche en cours...")).color(DIM).size(13.0));
             });
-        } else if ui.button(tr("Chercher une mise à jour")).clicked() {
+        } else if btn(ui, tr("Chercher une mise à jour")).clicked() {
             self.updates.look(true, self.live);
         }
         if !self.updates.error.is_empty() {
@@ -178,8 +178,7 @@ impl App {
     pub fn report_window(&mut self, ctx: &Context) {
         let Some(text) = self.report.clone() else { return };
         let mut keep = true;
-        let r = Modal::new(Id::unique("signalement")).frame(Frame::popup(&ctx.global_style()).inner_margin(20)).show(ctx, |ui| {
-            ui.set_width(560.0);
+        let r = modal(ctx, "signalement", 560.0, |ui| {
             ui.heading(tr("Signaler un problème"));
             hint(ui, "Copie ce résumé, puis colle-le dans ton message en expliquant ce qui ne va pas. Il décrit ton matériel, sans ton nom ni tes profils. Rien n'est envoyé tout seul.");
             ui.add_space(4.0);
@@ -189,14 +188,14 @@ impl App {
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button(RichText::new(tr("Copier le résumé")).font(bold(14.0))).clicked() {
+                if primary(ui, tr("Copier le résumé")).clicked() {
                     ui.ctx().copy_text(text.clone());
                     self.say(tr("Résumé copié").into(), false);
                 }
-                if ui.button(tr("Ouvrir un ticket sur GitHub")).clicked() {
+                if btn(ui, tr("Ouvrir un ticket sur GitHub")).clicked() {
                     self.browse("https://github.com/SOGA05/prisme/issues/new/choose");
                 }
-                if ui.button(tr("Fermer")).clicked() {
+                if btn(ui, tr("Fermer")).clicked() {
                     keep = false;
                 }
             });
@@ -282,8 +281,7 @@ impl App {
         }
         let busy = self.others.closing.is_some();
         let (mut close, mut keep) = (false, false);
-        let r = Modal::new(Id::unique("autres logiciels")).frame(Frame::popup(&ctx.global_style()).inner_margin(20)).show(ctx, |ui| {
-            ui.set_width(430.0);
+        let r = modal(ctx, "autres logiciels", 430.0, |ui| {
             let many = self.others.ask.len() > 1;
             ui.heading(tr(if many { "D'autres logiciels RGB sont ouverts" } else { "Un autre logiciel RGB est ouvert" }));
             hint(ui, if self.others.admin {
@@ -314,7 +312,7 @@ impl App {
                 }
                 let any = self.others.ask.iter().any(|a| a.1);
                 close = ui.add_enabled(any, Button::new(RichText::new(tr(if self.others.admin { "Fermer en administrateur" } else { "Fermer" })).font(bold(14.0)))).clicked();
-                keep = ui.button(tr("Laisser ouvert")).clicked();
+                keep = btn(ui, tr("Laisser ouvert")).clicked();
             });
         });
         if busy {
@@ -376,7 +374,7 @@ impl App {
             (true, _) => say(ui, "OpenRGB est lancé, mais il ne reconnaît aucun appareil sur ce PC.", WARN),
             (_, Phase::Missing) => {
                 say(ui, "Cartes mères MSI, ASUS, ASRock..., cartes graphiques, ventilateurs, souris et autres claviers. Prisme les pilote par OpenRGB, un logiciel libre et gratuit.", DIM);
-                if ui.button(RichText::new(tr("Installer OpenRGB (22 Mo)")).font(bold(14.0))).clicked() {
+                if primary(ui, tr("Installer OpenRGB (22 Mo)")).clicked() {
                     self.install_bridge();
                 }
                 if !self.install.error.is_empty() {
@@ -386,16 +384,16 @@ impl App {
             (_, Phase::Closed) => say(ui, "OpenRGB est déjà ouvert, mais son serveur est arrêté. Ferme-le pour que Prisme s'en charge, ou clique sur « Start Server » dans son onglet « SDK Server ».", WARN),
             (_, Phase::Blocked) => {
                 say(ui, "Un autre logiciel RGB est ouvert : OpenRGB risque de ne pas voir ton matériel.", WARN);
-                if ui.button(tr("Voir lequel")).clicked() {
+                if btn(ui, tr("Voir lequel")).clicked() {
                     self.others.look(&self.cfg, true, self.live);
                 }
-                if ui.button(tr("Lancer quand même")).clicked() {
+                if btn(ui, tr("Lancer quand même")).clicked() {
                     self.cfg.others = Policy::Keep;
                 }
             }
             (_, Phase::Runtime) => {
                 say(ui, "Il manque un composant gratuit de Microsoft (Visual C++). Installe-le, Prisme fera le reste.", WARN);
-                if ui.button(tr("Télécharger chez Microsoft")).clicked() {
+                if btn(ui, tr("Télécharger chez Microsoft")).clicked() {
                     self.browse("https://aka.ms/vs/17/release/vc_redist.x64.exe");
                 }
             }
@@ -411,13 +409,13 @@ impl App {
             hint(ui, "La mémoire et certaines cartes mères demandent plus de droits : installe PawnIO, ouvre toi-même OpenRGB en administrateur, puis clique sur « Start Server ». Prisme s'y connecte tout seul.");
             hint(ui, "OpenRGB ne connaît pas tous les modèles : la liste est sur son site.");
             ui.horizontal(|ui| {
-                if ui.button(tr("Site d'OpenRGB")).clicked() {
+                if btn(ui, tr("Site d'OpenRGB")).clicked() {
                     self.browse("https://openrgb.org");
                 }
-                if ui.button(tr("Site de PawnIO")).clicked() {
+                if btn(ui, tr("Site de PawnIO")).clicked() {
                     self.browse("https://pawnio.eu");
                 }
-                if ui.button(tr("Signaler un problème")).clicked() {
+                if btn(ui, tr("Signaler un problème")).clicked() {
                     self.make_report();
                 }
             });

@@ -75,7 +75,7 @@ impl App {
         let keys = self.leds.iter().any(|d| *d.zid == *id && d.key.is_some());
         let mut own = self.cfg.profiles[i].own.get(&id).cloned().unwrap_or_default();
         card(ui, |ui| {
-            if ui.button(tr("Retour aux appareils")).clicked() {
+            if btn(ui, tr("Retour aux appareils")).clicked() {
                 self.solo = None;
             }
             ui.add_space(4.0);
@@ -113,7 +113,7 @@ impl App {
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.button(tr("Tout peindre")).clicked() {
+                if btn(ui, tr("Tout peindre")).clicked() {
                     let l = OwnLed { color: self.brush, mode: self.brush_mode };
                     own.leds.extend(self.leds.iter().filter(|d| *d.zid == *id).map(|d| (d.id.clone(), l)));
                     self.step = true;

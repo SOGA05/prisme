@@ -11,6 +11,7 @@ mod shots;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod welcome;
 mod widgets;
 
 use eframe::egui::*;
@@ -91,6 +92,11 @@ struct App {
     screens: screens::View,
     /// Où la scène est dessinée ; sa largeur donne l'échelle.
     scene: Rect,
+    /// Étape de la visite guidée ; 0 est l'accueil.
+    tour: Option<usize>,
+    news: bool,
+    greeted: bool,
+    spots: welcome::Spots,
 }
 
 impl App {
@@ -109,7 +115,7 @@ impl App {
             changed_at: Instant::now(), step: true, autostart: live && win::autostart(),
             found: if live { devices::detected() } else { devices::Detected::ALL }, ram: if live { prisme::ram::sticks() } else { vec![] }, apps: vec![], script_err: Default::default(),
             started: Instant::now(), born: Instant::now(), light: Light::default(), previews: Default::default(),
-            ids: vec![], ids_of: String::new(), next_id: 0, lift: None, screens: screens::View::new(board), scene: Rect::ZERO,
+            ids: vec![], ids_of: String::new(), next_id: 0, lift: None, screens: screens::View::new(board), scene: Rect::ZERO, tour: None, news: false, greeted: !live, spots: Default::default(),
         }
     }
     fn spawn_engine() {
@@ -174,6 +180,10 @@ impl App {
     // ------------------------------------------------------------ Modifications
 
     fn commit(&mut self, before: Config) {
+        // avoir vu la visite ou les nouveautés n'est pas une étape à annuler
+        if (Config { welcomed: self.cfg.welcomed, seen: self.cfg.seen.clone(), ..before.clone() }) == self.cfg {
+            return self.send();
+        }
         // un réglage continu (réglette) compte pour une seule étape
         if self.step || self.changed_at.elapsed() > Duration::from_millis(600) {
             self.undo.push(before);
@@ -188,17 +198,20 @@ impl App {
     }
     fn undo(&mut self) {
         if let Some(c) = self.undo.pop() {
-            self.redo.push(std::mem::replace(&mut self.cfg, c));
-            self.restored();
+            let old = std::mem::replace(&mut self.cfg, c);
+            self.restored(&old);
+            self.redo.push(old);
         }
     }
     fn redo(&mut self) {
         if let Some(c) = self.redo.pop() {
-            self.undo.push(std::mem::replace(&mut self.cfg, c));
-            self.restored();
+            let old = std::mem::replace(&mut self.cfg, c);
+            self.restored(&old);
+            self.undo.push(old);
         }
     }
-    fn restored(&mut self) {
+    fn restored(&mut self, old: &Config) {
+        (self.cfg.welcomed, self.cfg.seen) = (old.welcomed, old.seen.clone());
         self.step = true;
         let n = self.cfg.profiles[self.cur()].layers.len();
         self.select(self.sel.min(n.saturating_sub(1)));
@@ -240,6 +253,10 @@ impl App {
         let k = all.iter().position(|a| a.0 == self.tab).unwrap_or(0);
         let y = glide(&ctx, Id::unique("page-active"), at(k as f32).top() - r.top());
         ui.painter().rect_filled(Rect::from_min_size(pos2(r.left() + 8.0, r.top() + y), vec2(r.width() - 16.0, H)), 12.0, RAISED);
+        // un trait de lumière suit la page ouverte
+        let mark = Rect::from_center_size(pos2(r.left() + 9.5, r.top() + y + H / 2.0), vec2(3.0, 26.0));
+        ui.painter().add(Shadow { offset: [0, 0], blur: 16, spread: 1, color: accent(&ctx).gamma_multiply(0.45) }.as_shape(mark, 2));
+        ui.painter().rect_filled(mark, 2.0, accent(&ctx));
         for (i, (t, ico, name)) in all.into_iter().enumerate() {
             let name = tr(name);
             let c = at(i as f32);
@@ -314,7 +331,7 @@ impl App {
         }
         ui.add_space(10.0);
         if self.status.is_none() && self.started.elapsed() > Duration::from_secs(3) {
-            if ui.button(tr("Démarrer le moteur")).clicked() {
+            if widgets::btn(ui, tr("Démarrer le moteur")).clicked() {
                 self.start_engine();
             }
             ui.add_space(6.0);
@@ -324,15 +341,17 @@ impl App {
         }
         if let Some(r) = &self.updates.found {
             ui.add_space(6.0);
-            if ui.button(tf("Prisme {} est disponible", &[&r.version])).clicked() {
+            if widgets::btn(ui, tf("Prisme {} est disponible", &[&r.version])).clicked() {
                 self.tab = Tab::Settings;
             }
         }
         let left = ui.available_rect_before_wrap();
-        let mut j = text::LayoutJob::simple_singleline(name, bold(23.0), TEXT);
+        // le nom suivant prend la place de l'ancien en fondu
+        let k = ease(age(ui.ctx(), Id::unique(("titre", &name))), 0.0, 0.25);
+        let mut j = text::LayoutJob::simple_singleline(name, bold(24.0), TEXT);
         j.wrap = text::TextWrapping::truncate_at_width((left.width() - 16.0).max(60.0));
         let g = ui.painter().layout_job(j);
-        ui.painter().galley(pos2(r.left() + 4.0, r.center().y - g.size().y / 2.0), g, TEXT);
+        ui.painter().add(epaint::TextShape::new(pos2(r.left() + 4.0 + 10.0 * (1.0 - k), r.center().y - g.size().y / 2.0), g, TEXT).with_opacity_factor(k));
     }
 
     fn draw(&mut self, ui: &mut Ui) {
@@ -344,7 +363,7 @@ impl App {
             self.screens.forget_names();
         }
         let calm = !self.cfg.animations || (self.live && !win::animations());
-        let speed = if calm { 0.0 } else { 0.16 };
+        let speed = if calm { 0.0 } else { 0.2 };
         if motion(&ctx) != speed {
             ctx.global_style_mut(|s| s.animation_time = speed);
         }
@@ -378,6 +397,9 @@ impl App {
         }
         let full = ui.available_rect_before_wrap();
         ui.painter().rect_filled(full, 0.0, BG);
+        // toute la fenêtre baigne dans la lumière des LED
+        set_sky(&ctx, &self.light, full);
+        spill(ui.painter(), full.with_max_y(full.top() + full.height() * 0.8), &self.light.below, 0.075);
         let nav = Rect::from_min_size(full.min, vec2(80.0, full.height()));
         self.nav(ui, nav);
         let body = Rect::from_min_max(pos2(nav.right(), full.top()), full.max - vec2(GAP, 0.0));
@@ -387,23 +409,36 @@ impl App {
 
         // le contenu d'une page arrive en fondu
         let id = Id::unique("contenu");
-        let shown: Option<(u8, f64)> = ctx.data(|d| d.get_temp(id));
+        // (page, arrivée, page d'avant)
+        let shown: Option<(u8, f64, u8)> = ctx.data(|d| d.get_temp(id));
         let since = match shown {
-            Some((t, s)) if t == self.tab as u8 => s,
+            Some((t, s, from)) if t == self.tab as u8 => (s, from),
             _ => {
-                ctx.data_mut(|d| d.insert_temp(id, (self.tab as u8, time)));
-                time
+                let from = shown.map_or(self.tab as u8, |s| s.0);
+                ctx.data_mut(|d| d.insert_temp(id, (self.tab as u8, time, from)));
+                (time, from)
             }
         };
-        let k = if motion(&ctx) > 0.0 { ((time - since) as f32 / 0.2).clamp(0.0, 1.0) } else { 1.0 };
-        if k < 1.0 {
+        let way = (self.tab as i32 - since.1 as i32).signum() as f32;
+        let keep = [since.1, self.tab as u8].iter().all(|t| *t == Tab::Layer as u8 || *t == Tab::Devices as u8);
+        let tab = self.tab;
+        let since = if motion(&ctx) > 0.0 { (time - since.0) as f32 } else { 9.0 };
+        if since < 0.4 {
             ctx.request_repaint();
         }
-        let tab = self.tab;
         let part = |ui: &mut Ui, name: &str, r: Rect, f: &mut dyn FnMut(&mut Ui)| {
+            // la scène reste en place entre Éclairage et Appareils ; le reste glisse dans le sens du menu
+            let (k, r) = match name {
+                "scene" if keep => (1.0, r),
+                "scene" => (ease(since, 0.0, 0.25), r),
+                _ => {
+                    let k = ease(since, if name == "panneau" { 0.04 } else { 0.0 }, 0.3);
+                    (k, r.translate(vec2(0.0, 22.0 * way * (1.0 - k))))
+                }
+            };
             let mut ui = ui.new_child(UiBuilder::new().id_salt((name, tab as u8)).max_rect(r).layout(Layout::top_down(Align::LEFT)));
             ui.set_clip_rect(r.expand(4.0).intersect(full));
-            ui.multiply_opacity(0.1 + 0.9 * k);
+            ui.multiply_opacity(k);
             f(&mut ui);
         };
         if tab == Tab::Settings {
@@ -419,6 +454,8 @@ impl App {
                 Tab::Devices => body.height() - GAP - 26.0,
                 _ => (main.width() * 0.6).min(body.height() * if tab == Tab::Screens { 0.58 } else { 0.62 }),
             };
+            // la hauteur change en douceur d'une page à l'autre, sans traîner quand on agrandit la fenêtre
+            let h = body.height() * glide(&ctx, Id::unique("hauteur"), h / body.height() * 1000.0) / 1000.0;
             let stage = Rect::from_min_size(main.min, vec2(main.width(), h));
             // la lumière des LED déborde de la scène sur la fenêtre
             let under = Rect::from_min_size(stage.left_bottom() - vec2(0.0, 20.0), vec2(stage.width(), 170.0));
@@ -427,6 +464,7 @@ impl App {
             part(ui, "scene", stage, &mut |ui| if tab == Tab::Screens { self.screen_stage(ui, h) } else { self.stage(ui, h) });
             ui.painter().rect_stroke(stage, ROUND + 2, Stroke::new(1.0, Color32::from_white_alpha(14)), StrokeKind::Inside);
             let rest = main.with_min_y(stage.bottom() + GAP);
+            self.spots = welcome::Spots { head: head.with_min_x(head.right() - 330.0), stage, below: rest.with_max_y(rest.bottom() - 4.0), side: side.with_max_y(side.bottom() - 4.0) };
             part(ui, "dessous", rest, &mut |ui| match tab {
                 Tab::Layer => self.profiles(ui),
                 Tab::Screens => self.screen_shelf(ui),
@@ -445,6 +483,7 @@ impl App {
         self.import_window(&ctx);
         self.others_window(&ctx);
         self.report_window(&ctx);
+        self.welcome(&ctx, full);
         if self.cfg != before {
             self.commit(before);
         }

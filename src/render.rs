@@ -469,6 +469,128 @@ impl Renderer {
                     let off = spell && hash(slot.wrapping_mul(7919)) < 0.45;
                     (r.cyc(q * 0.35 - ph + shift), if off { 0.18 } else { 0.92 + 0.08 * (ph * 25.0).sin() })
                 }
+                Effect::Prism => {
+                    // un rayon blanc entre, l'arc-en-ciel ressort
+                    let glow = 0.8 + 0.2 * ((q * 2.0 - ph * 2.0) * TAU).cos();
+                    if flat {
+                        let t = (q - 0.34) / 0.66;
+                        (if t < 0.0 { [1.0; 3] } else { r.pal(t + shift) }, glow)
+                    } else {
+                        let s = across - 0.05 * (ph * TAU).sin();
+                        if q < 0.34 {
+                            ([1.0; 3], (-(s / (0.02 + l.p1 * 0.09)).powi(2)).exp() * glow)
+                        } else {
+                            let wide = 0.03 + l.p1 * 0.05 + (q - 0.34) * (0.25 + l.p2 * 0.9);
+                            let t = s / wide;
+                            // tout près du prisme, les couleurs se mêlent encore
+                            let c = mix([1.0; 3], r.pal(t * 0.5 + 0.5 + shift), smooth(0.34, 0.5, q));
+                            (c, smooth(1.25, 0.8, t.abs()) * glow)
+                        }
+                    }
+                }
+                Effect::Vortex => {
+                    let arms = 1.0 + (l.p1 * 4.0).round();
+                    let far = dist * scale;
+                    let turn = dy.atan2(dx) / TAU * arms + l.p2 * 0.5 / (far + 0.08) - ph;
+                    let k = 0.5 + 0.5 * (turn * TAU).cos();
+                    (r.cyc(turn * 0.5 + ph * 0.25 + shift), lerp(0.12, 1.0, k * k))
+                }
+                Effect::Kaleido => {
+                    // le même éclat de verre, répété en miroir autour du centre
+                    let n = 3.0 + (l.p1 * 6.0).round();
+                    let f = (((dy.atan2(dx) / TAU * n + ph * 0.5).rem_euclid(1.0)) * 2.0 - 1.0).abs();
+                    let far = dist * scale;
+                    let v = (far * 12.0 - ph * 5.0).sin() + (f * 6.0 + ph * 3.0).sin() + (far * 7.0 + f * 3.0 + ph * 2.0).sin();
+                    (r.cyc(v / 4.0 + ph * 0.3 + shift), 0.78 + 0.22 * (v * 1.5).cos())
+                }
+                Effect::Galaxy => {
+                    let far = dist * scale;
+                    let turn = dy.atan2(dx) / TAU * 2.0 + far * 3.0 - ph;
+                    let arm = (0.5 + 0.5 * (turn * TAU).cos()).powf(2.2) * (-far * 1.6).exp();
+                    let core = (-(far / 0.07).powi(2)).exp();
+                    let t = ph * 6.0 + hash(id) * 97.0;
+                    let star = if hash(id.wrapping_mul(7919) ^ (t.floor() as i32 as u32).wrapping_mul(104_729)) < l.p1 * 0.25 { (t.fract() * TAU / 2.0).sin().powi(2) } else { 0.0 };
+                    (mix(r.pal(far * 1.7 + shift), [1.0; 3], star.max(core * 0.6)), arm.max(core).max(star).max(l.p2 * 0.35))
+                }
+                Effect::Lava => {
+                    let size = 0.0105 * scale.min(3.0);
+                    let f: f32 = (0..5u32).map(|m| {
+                        let h = |k: u32| hash(m.wrapping_mul(7919) ^ k.wrapping_mul(131));
+                        let bx = 0.5 + 0.42 * ((ph * (0.35 + 0.3 * h(1)) + h(2)) * TAU).sin();
+                        let by = PLANE_H * (0.5 + 0.48 * ((ph * (0.6 + 0.6 * h(3)) + h(4)) * TAU).sin());
+                        size / ((x - bx).powi(2) + if flat { 0.0 } else { (y - by).powi(2) } + 0.002)
+                    }).sum();
+                    (mix(r.pal(shift), r.pal(0.35 + 0.65 * smooth(1.0, 4.0, f) + shift), smooth(0.65, 1.05, f)), 1.0)
+                }
+                Effect::Heartbeat => {
+                    // deux coups rapprochés, qui partent du centre
+                    let f = (ph - dist * scale * 0.18).rem_euclid(1.0);
+                    let beat = (-((f - 0.12) / 0.055).powi(2)).exp() + 0.65 * (-((f - 0.34) / 0.07).powi(2)).exp();
+                    (r.pal(beat + shift), lerp(l.p1, 1.0, beat.min(1.0)))
+                }
+                Effect::Helix => {
+                    let turn = q * scale * 1.2 - ph;
+                    let (s, co) = (turn * TAU).sin_cos();
+                    if flat {
+                        (r.pal(0.5 + 0.5 * s + shift), 0.25 + 0.75 * co * co)
+                    } else {
+                        let w = 0.03 + l.p1 * 0.08;
+                        let at = 0.21 * s;
+                        // chaque brin passe devant puis derrière l'autre
+                        let strand = |p: f32, z: f32| (-((across - p) / w).powi(2)).exp() * (0.62 + 0.38 * z);
+                        let (a, b) = (strand(at, co), strand(-at, -co));
+                        let rung = if ((turn * 6.0).rem_euclid(1.0) - 0.5).abs() < 0.16 && across.abs() < at.abs() { 0.3 } else { 0.0 };
+                        let c = if a.max(b) < rung { r.pal(0.5 + shift) } else { mix(r.pal(shift), r.pal(1.0 + shift), b / (a + b + 1e-4)) };
+                        (c, a.max(b).max(rung))
+                    }
+                }
+                Effect::Fireworks => {
+                    let n = (scale * 4.0).round().clamp(1.0, 10.0) as u32;
+                    let (mut best, mut col) = (0.0f32, [0.0; 3]);
+                    for m in 0..n {
+                        let t = ph + m as f32 / n as f32 + hash(m ^ 0x5bd1) * 0.4;
+                        let seed = (t.floor() as i32 as u32).wrapping_mul(7919) ^ m.wrapping_mul(104_729);
+                        if hash(seed ^ 0x33) > 0.3 + l.p1 * 0.7 {
+                            continue;
+                        }
+                        let f = t.fract();
+                        let gap = x - (0.1 + 0.8 * hash(seed));
+                        let g = if flat { gap.abs() } else { gap.hypot(y - PLANE_H * (0.15 + 0.7 * hash(seed ^ 0x77))) };
+                        // la gerbe s'ouvre vite, puis retombe en étincelles
+                        let far = 0.24 * (1.0 - (-4.5 * f).exp());
+                        let spark = 0.55 + 0.45 * hash(id.wrapping_mul(31) ^ ((ph * 16.0).floor() as i32 as u32).wrapping_mul(131));
+                        let ring = (-((g - far) / (0.04 + 0.03 * f)).powi(2)).exp().max(if g < far { 0.45 } else { 0.0 }) * (1.0 - f * f) * spark;
+                        let flash = (-(f / 0.07).powi(2) - (g / 0.07).powi(2)).exp();
+                        let a = ring.max(flash);
+                        if a > best {
+                            (best, col) = (a, mix(r.pal(hash(seed ^ 0x99) + shift), [1.0; 3], flash));
+                        }
+                    }
+                    (col, best)
+                }
+                Effect::Fireflies => {
+                    let n = (scale * 9.0).round().clamp(2.0, 30.0) as u32;
+                    let size = 0.028 + l.p1 * 0.06;
+                    let (mut best, mut col) = (0.0f32, [0.0; 3]);
+                    for m in 0..n {
+                        let h = |k: u32| hash(m.wrapping_mul(7919) ^ k.wrapping_mul(131));
+                        let way = |a: f32, b: f32| 0.5 + 0.3 * ((ph * (0.2 + 0.3 * a) + b) * TAU).sin() + 0.2 * ((ph * (0.5 + 0.4 * b) + a) * TAU).sin();
+                        let (gx, gy) = (x - way(h(1), h(2)), if flat { 0.0 } else { y - PLANE_H * way(h(3), h(4)) });
+                        let blink = 0.5 + 0.5 * ((ph * (0.8 + h(5)) + h(6)) * TAU).sin();
+                        let a = (-(gx * gx + gy * gy) / (size * size)).exp() * blink * blink;
+                        if a > best {
+                            (best, col) = (a, r.pal(h(7) + shift));
+                        }
+                    }
+                    (col, best)
+                }
+                Effect::Beacon => {
+                    // trois éclats d'un côté, puis trois de l'autre
+                    let f = ph.fract();
+                    let left = q < 0.5;
+                    let hit = if (f < 0.5) == left { ((f * 2.0).fract() * 1.5 * TAU).sin().powi(2) } else { 0.0 };
+                    (r.pal(if left { 0.0 } else { 1.0 } + shift), hit.max(l.p1 * 0.6))
+                }
                 Effect::Strobe => (r.pal((ph.floor() * 0.37).fract()), (ph.rem_euclid(1.0) < l.p1) as u8 as f32),
                 Effect::KeyFade | Effect::Ripple => {
                     let (mut best, mut col) = (0.0f32, [0.0; 3]);

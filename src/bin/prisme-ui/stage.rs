@@ -6,7 +6,7 @@ use prisme::lang::tr;
 use prisme::model::*;
 
 pub fn has_center(e: Effect) -> bool {
-    matches!(e, Effect::Radial | Effect::Spiral | Effect::Pulse | Effect::Script | Effect::Gradient | Effect::Wave | Effect::Comet)
+    matches!(e, Effect::Radial | Effect::Spiral | Effect::Pulse | Effect::Script | Effect::Gradient | Effect::Wave | Effect::Comet | Effect::Vortex | Effect::Kaleido | Effect::Galaxy | Effect::Heartbeat)
 }
 
 /// Halo doux autour d'une LED, en lumière additive.

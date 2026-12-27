@@ -78,3 +78,5 @@ Indique dans ta proposition le modèle exact sur lequel tu as vu les LED s'allum
 ## Traduire
 
 Tous les textes sont dans `src/lang.rs` : une ligne par texte, le français d'abord. Un texte affiché avec `tr("…")` et absent du tableau reste en français ; le test `tout_est_traduit` le signale. Pour corriger une traduction, modifie sa ligne. Pour ajouter une langue, ajoute une colonne et un choix dans `Lang` (`src/model.rs`).
+
+À chaque version, décris les nouveautés en tête de `NEWS` (`src/bin/prisme-ui/welcome.rs`) : Prisme les montre une fois après la mise à jour. Un test échoue si la version en cours n'y est pas.

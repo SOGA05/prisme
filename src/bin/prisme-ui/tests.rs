@@ -158,7 +158,7 @@ fn la_galerie_propose_chaque_effet_une_fois() {
 
 #[test]
 fn ajouter_et_changer_un_effet() {
-    let mut h = open();
+    let mut h = open_with(vec2(1280.0, 1700.0), |_| {});
     let n = layers(&h).len();
     click(&mut h, "Ajouter un effet");
     click(&mut h, Effect::Plasma.label());
@@ -647,6 +647,19 @@ fn captures() {
             a.tab = Tab::Layer;
             a.add_profile("Mon profil", presets()[2].layers.clone());
         }));
+        for n in 0..=5 {
+            s.spawn(move || shot(&format!("visite{n}"), "", std, false, &|a| (a.tab, a.tour) = (Tab::Layer, Some(n))));
+        }
+        s.spawn(|| shot("visite-petit", "", vec2(1020.0, 660.0), false, &|a| (a.tab, a.tour) = (Tab::Layer, Some(4))));
+        s.spawn(|| shot("nouveau", "", std, false, &|a| {
+            a.tab = Tab::Layer;
+            (a.cfg.seen, a.news) = ("0.8.0".into(), true);
+        }));
+        s.spawn(|| shot("nouveau-petit", "", vec2(1020.0, 660.0), false, &|a| {
+            a.tab = Tab::Layer;
+            (a.cfg.seen, a.news) = ("0.8.0".into(), true);
+        }));
+        s.spawn(|| shot("galerie-longue", "", vec2(1280.0, 1700.0), false, &|a| (a.tab, a.pick) = (Tab::Layer, Some(Pick::Add))));
         s.spawn(|| shot("petit", "", vec2(1020.0, 660.0), false, &|a| a.tab = Tab::Layer));
         s.spawn(|| shot("galerie", "", std, false, &|a| (a.tab, a.pick) = (Tab::Layer, Some(Pick::Add))));
         s.spawn(|| shot("aucun", "", std, false, &|a| a.screens.found.clear()));
@@ -901,6 +914,13 @@ fn tout_est_traduit() {
                 a.cfg.profiles[i].own.insert("kb".into(), Own { alone: true, effect: Some(Layer::new(Effect::Wave)), ..Default::default() });
             }));
         }
+        for n in 0..=5 {
+            all.extend(view(&|a| a.tour = Some(n)));
+        }
+        all.extend(view(&|a| (a.cfg.seen, a.news) = (String::new(), true)));
+        for (n, _) in widgets::palettes() {
+            all.push(lang::tr(n).to_string());
+        }
         all.extend(view(&|a| a.pick = Some(Pick::Add)));
         all.extend(view(&|a| a.pick = Some(Pick::Profile)));
         all.extend(view(&|a| a.import = Some((String::new(), String::new()))));
@@ -940,6 +960,111 @@ fn tout_est_traduit() {
         }
         assert!(bad.is_empty(), "{bad:#?}");
     });
+}
+#[test]
+fn visite_au_premier_lancement() {
+    let mut h = open_with(vec2(1280.0, 820.0), |a| {
+        a.cfg.welcomed = false;
+        a.greeted = false;
+    });
+    h.get_by_label("Bienvenue dans Prisme");
+    click(&mut h, "Commencer la visite");
+    h.get_by_label("Choisis ce que tu éclaires");
+    assert!(h.state().tab == Tab::Devices);
+    for t in ["Place-les comme chez toi", "Choisis une ambiance", "Crée la tienne"] {
+        click(&mut h, "Suivant");
+        h.get_by_label(t);
+    }
+    // dans la lumière on essaie pour de vrai, autour rien ne répond
+    click(&mut h, "Précédent");
+    h.run_steps(20);
+    click(&mut h, "Braise");
+    assert_eq!(h.state().cfg.active, "Braise");
+    click(&mut h, "Réglages");
+    assert!(h.state().tab == Tab::Layer && h.state().tour == Some(3));
+    h.key_press(Key::ArrowRight);
+    h.run_steps(4);
+    h.key_press(Key::ArrowRight);
+    h.run_steps(4);
+    click(&mut h, "C'est parti");
+    assert!(h.state().tour.is_none() && h.state().cfg.welcomed && !h.state().news);
+    assert!(h.state().ipc.get_config().unwrap().1.welcomed, "à retenir pour la prochaine fois");
+    // annuler revient sur le profil, pas sur la visite
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(6);
+    assert!(h.state().cfg.welcomed && h.state().cfg.active != "Braise");
+    // elle se passe d'une touche, et se rejoue depuis Réglages
+    click(&mut h, "Réglages");
+    click(&mut h, "Revoir la visite");
+    click(&mut h, "Commencer la visite");
+    h.key_press(Key::Escape);
+    h.run_steps(6);
+    assert!(h.state().tour.is_none());
+    check(&h);
+}
+#[test]
+fn nouveautes_une_seule_fois_par_version() {
+    assert_eq!(welcome::NEWS[0].0, welcome::VERSION, "décrire la nouvelle version dans NEWS");
+    assert!(welcome::NEWS.windows(2).all(|w| w[0].0 != w[1].0));
+    // une configuration de la 0.8.0 ne connaît ni la visite, ni les nouveautés
+    let mut old = serde_json::to_value(Config::default()).unwrap();
+    old.as_object_mut().unwrap().retain(|k, _| k != "welcomed" && k != "seen");
+    let old: Config = serde_json::from_value(old).unwrap();
+    assert!(old.welcomed && welcome::unseen(&old.seen).count() == welcome::NEWS.len());
+    assert!(!Config::default().welcomed && welcome::unseen(&Config::default().seen).next().is_none());
+    assert_eq!(welcome::unseen("99.0.0").count(), 0);
+    let title = format!("Quoi de neuf dans Prisme {}", welcome::VERSION);
+    let mut h = open_with(vec2(1280.0, 820.0), |a| {
+        (a.cfg.welcomed, a.cfg.seen, a.greeted) = (true, "0.8.0".into(), false);
+    });
+    h.get_by_label(&title);
+    let before = names(&h).len();
+    click(&mut h, "Galaxie");
+    assert_eq!((names(&h).len(), h.state().cfg.active.as_str()), (before + 1, "Galaxie"));
+    assert!(!h.state().news && h.state().cfg.seen == welcome::VERSION);
+    h.state_mut().greeted = false;
+    h.run_steps(6);
+    assert!(h.query_by_label(&title).is_none());
+    click(&mut h, "Réglages");
+    click(&mut h, "Quoi de neuf ?");
+    h.get_by_label(&title);
+    click(&mut h, "Compris");
+    assert!(h.query_by_label(&title).is_none());
+    check(&h);
+}
+/// Une fenêtre qui attend une réponse passe avant la visite.
+#[test]
+fn la_visite_attend_son_tour() {
+    let list = vec![by_id("msi").unwrap()];
+    let mut h = open_with(vec2(1280.0, 820.0), move |a| {
+        (a.cfg.welcomed, a.greeted) = (false, false);
+        a.others.propose(list, &Config::default());
+    });
+    assert!(h.query_by_label("Bienvenue dans Prisme").is_none());
+    click(&mut h, "Laisser ouvert");
+    h.get_by_label("Bienvenue dans Prisme");
+    click(&mut h, "Plus tard");
+    assert!(h.state().cfg.welcomed && h.query_by_label("Bienvenue dans Prisme").is_none());
+}
+#[test]
+fn palettes_inventees() {
+    assert_eq!(widgets::palettes().len(), 20);
+    for seed in 0..500 {
+        let p = widgets::surprise(seed * 7919);
+        assert!((3..=5).contains(&p.len()) && p[0].pos == 0.0 && p.last().unwrap().pos == 1.0);
+        assert!(p.iter().all(|s| s.color.iter().max().unwrap() > &100), "{p:?}");
+    }
+    let mut h = open_with(vec2(1280.0, 2400.0), |a| a.tab = Tab::Layer);
+    click(&mut h, "Braise");
+    let pal = |h: &H| { let a = h.state(); a.cfg.profiles[a.cur()].layers[a.sel].palette.clone() };
+    let before = pal(&h);
+    h.state_mut().step = true;
+    click(&mut h, "Inventer une palette");
+    assert!(pal(&h) != before);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(6);
+    assert!(pal(&h) == before);
+    check(&h);
 }
 #[test]
 fn changer_de_langue_en_direct() {

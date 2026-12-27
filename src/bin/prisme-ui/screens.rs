@@ -504,7 +504,7 @@ impl App {
     }
 
     fn choose_media(&mut self, ui: &mut Ui, f: &Found, s: &mut Screen) {
-        if ui.button(tr(if s.media.is_empty() { "Choisir une image ou une vidéo" } else { "Changer de fichier" })).clicked() && self.live {
+        if btn(ui, tr(if s.media.is_empty() { "Choisir une image ou une vidéo" } else { "Changer de fichier" })).clicked() && self.live {
             if let Some(p) = win::pick_file(tr("Images, GIF et vidéos"), media::PICTURES.iter().chain(&["gif"]).chain(media::VIDEOS)) {
                 self.take_file(f, p);
                 *s = self.screen_cfg(f);
@@ -597,7 +597,7 @@ impl App {
                 ui.menu_button(tr("Ajouter"), |ui| {
                     // l'heure serait toujours en retard sur l'écran du clavier, qui a son horloge
                     for i in Info::ALL.iter().filter(|i| !keys || **i != Info::Time) {
-                        if ui.button(i.label()).clicked() && s.widgets.len() < MAX_WIDGETS {
+                        if btn(ui, i.label()).clicked() && s.widgets.len() < MAX_WIDGETS {
                             let look = if i.is_level() { Look::Ring } else { Look::Text };
                             let text = if *i == Info::Text { tr("Mon PC").into() } else { String::new() };
                             s.widgets.push(Widget { info: *i, look, text, size: if i.is_level() { 0.4 } else { 0.2 }, ..Default::default() });

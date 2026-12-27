@@ -1,5 +1,13 @@
 # Historique
 
+## 0.9.0
+
+- **Dix effets de plus**, 44 au total : Prisme, Tourbillon, Kaléidoscope, Galaxie, Lampe à lave, Battement de cœur, Double hélice, Feux d'artifice, Lucioles et Gyrophare. La galerie les range mieux.
+- **Vingt palettes** au lieu de huit, et un bouton qui en invente une à chaque clic.
+- **Visite guidée** au premier lancement : cinq étapes, à passer ou à revoir depuis Réglages.
+- **Quoi de neuf** : après une mise à jour, Prisme montre une fois ce qui a changé, sans se connecter à Internet.
+- **Interface éclairée par tes LED** : les cartes, le menu et les fenêtres prennent les couleurs de ton éclairage. Pages, fenêtres, boutons et vignettes s'animent en douceur ; l'option « Animations de cette fenêtre » coupe tout.
+
 ## 0.8.0
 
 - **Watercoolings AORUS WATERFORCE X et X II** : une couleur pour les anneaux des ventilateurs, en direct par USB. À l'essai, sans vrai matériel pour l'instant.

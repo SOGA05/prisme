@@ -25,7 +25,9 @@ choices!(Effect {
     Twinkle = "Étoiles", Rain = "Pluie", Comet = "Comète", Meteor = "Météores", Tide = "Marée lumineuse",
     Stack = "Empilement", Water = "Reflets d'eau", Spring = "Ressort", Flow = "Flux lumineux", Storm = "Orage",
     Strobe = "Stroboscope", Cycle = "Cycle de couleurs", Random = "Couleurs au hasard", Scan = "Balayage",
-    Cram = "Remplissage", Neon = "Néon",
+    Cram = "Remplissage", Neon = "Néon", Prism = "Prisme", Vortex = "Tourbillon", Kaleido = "Kaléidoscope",
+    Galaxy = "Galaxie", Lava = "Lampe à lave", Heartbeat = "Battement de cœur", Helix = "Double hélice",
+    Fireworks = "Feux d'artifice", Fireflies = "Lucioles", Beacon = "Gyrophare",
     KeyFade = "Touches lumineuses", Ripple = "Ondes de frappe", Heatmap = "Carte de chaleur",
     Spectrum = "Spectre audio", Pulse = "Pulsation audio", Ambient = "Ambiance écran",
     Gauge = "Jauge système", Paint = "Peinture par LED", Script = "Script",
@@ -71,11 +73,11 @@ impl Effect {
     }
     pub fn has_angle(self) -> bool {
         use Effect::*;
-        matches!(self, Gradient | Wave | Aurora | Comet | Gauge | Meteor | Tide | Stack | Spring | Flow | Scan | Cram | Neon)
+        matches!(self, Gradient | Wave | Aurora | Comet | Gauge | Meteor | Tide | Stack | Spring | Flow | Scan | Cram | Neon | Prism | Helix | Beacon)
     }
     pub fn has_scale(self) -> bool {
         use Effect::*;
-        !matches!(self, Solid | Breathing | Strobe | Twinkle | KeyFade | Ripple | Heatmap | Spectrum | Ambient | Gauge | Paint | Spring | Storm | Cycle | Random | Scan | Neon)
+        !matches!(self, Solid | Breathing | Strobe | Twinkle | KeyFade | Ripple | Heatmap | Spectrum | Ambient | Gauge | Paint | Spring | Storm | Cycle | Random | Scan | Neon | Prism | Beacon)
     }
     /// Libellés des deux réglages propres à l'effet (None = sans objet).
     pub fn params(self) -> [Option<&'static str>; 2] {
@@ -96,6 +98,15 @@ impl Effect {
             Effect::Random => [Some("Fondu"), None],
             Effect::Scan => [Some("Épaisseur"), Some("Fond")],
             Effect::Neon => [Some("Scintillement"), None],
+            Effect::Prism => [Some("Épaisseur"), Some("Étendue")],
+            Effect::Vortex => [Some("Bras"), Some("Torsion")],
+            Effect::Kaleido => [Some("Facettes"), None],
+            Effect::Galaxy => [Some("Étoiles"), Some("Fond")],
+            Effect::Heartbeat => [Some("Minimum"), None],
+            Effect::Helix => [Some("Épaisseur"), None],
+            Effect::Fireworks => [Some("Densité"), None],
+            Effect::Fireflies => [Some("Taille"), None],
+            Effect::Beacon => [Some("Fond"), None],
             Effect::KeyFade => [Some("Durée"), Some("Étendue")],
             Effect::Ripple => [Some("Durée"), Some("Épaisseur")],
             Effect::Heatmap => [Some("Mémoire"), None],
@@ -239,6 +250,44 @@ impl Layer {
             Effect::Neon => {
                 l.palette = stops(&[(0.0, 0xff2fb3), (0.5, 0x23c8ff), (1.0, 0xff2fb3)]);
                 (l.speed, l.p1) = (0.2, 0.4);
+            }
+            Effect::Prism => {
+                l.palette = stops(&[(0.0, 0xff1e1e), (0.2, 0xff9a00), (0.4, 0xf4ff2a), (0.58, 0x1eff6a), (0.78, 0x1e8cff), (1.0, 0x8a1eff)]);
+                (l.speed, l.p1, l.fit) = (0.15, 0.4, true);
+            }
+            Effect::Vortex => l.palette = stops(&[(0.0, 0x7a1cff), (0.35, 0x00e5ff), (0.7, 0xff2d78), (1.0, 0x7a1cff)]),
+            Effect::Kaleido => {
+                l.palette = stops(&[(0.0, 0xff2d78), (0.33, 0xffb300), (0.66, 0x00d5ff), (1.0, 0xff2d78)]);
+                l.speed = 0.15;
+            }
+            Effect::Galaxy => {
+                l.palette = stops(&[(0.0, 0xfff1d6), (0.3, 0xff7ac6), (0.6, 0x5a3cff), (1.0, 0x0a2a8a)]);
+                (l.speed, l.p1, l.p2) = (0.1, 0.4, 0.3);
+            }
+            Effect::Lava => {
+                l.palette = stops(&[(0.0, 0x24003a), (0.4, 0xff2a6d), (0.75, 0xff7a1a), (1.0, 0xffe14d)]);
+                (l.speed, l.fit) = (0.1, true);
+            }
+            Effect::Heartbeat => {
+                l.palette = stops(&[(0.0, 0x5a0018), (1.0, 0xff1e46)]);
+                (l.speed, l.p1) = (0.9, 0.12);
+            }
+            Effect::Helix => {
+                l.palette = stops(&[(0.0, 0x00e5ff), (0.5, 0xb9a8ff), (1.0, 0xff2fb3)]);
+                (l.speed, l.fit) = (0.3, true);
+            }
+            Effect::Fireworks => {
+                l.palette = stops(&[(0.0, 0xff3b5c), (0.25, 0xffb300), (0.5, 0x5cff8a), (0.75, 0x3ab4ff), (1.0, 0xc05cff)]);
+                (l.speed, l.p1) = (0.6, 0.7);
+            }
+            Effect::Fireflies => {
+                l.palette = stops(&[(0.0, 0xe2ff6a), (1.0, 0x5ad13c)]);
+                l.speed = 0.25;
+            }
+            Effect::Beacon => {
+                l.palette = stops(&[(0.0, 0xff1e28), (1.0, 0x1e50ff)]);
+                // moins de trois éclats par seconde, pour les yeux sensibles
+                (l.speed, l.p1, l.fit) = (0.45, 0.08, true);
             }
             Effect::Random => l.speed = 0.5,
             Effect::Cycle => l.speed = 0.1,
@@ -503,6 +552,12 @@ pub struct Config {
     pub may_close: Vec<String>,
     /// Animations de la fenêtre de réglage.
     pub animations: bool,
+    /// Visite guidée déjà faite ou passée. Une configuration d'avant la visite n'est pas une première fois.
+    #[serde(default = "done")]
+    pub welcomed: bool,
+    /// Dernière version dont les nouveautés ont été montrées.
+    #[serde(default)]
+    pub seen: String,
     /// Chercher une nouvelle version à l'ouverture de la fenêtre.
     pub updates: bool,
     pub profiles: Vec<Profile>,
@@ -513,6 +568,9 @@ pub struct Config {
     pub screens: BTreeMap<String, crate::screens::Screen>,
 }
 
+fn done() -> bool {
+    true
+}
 fn french() -> Lang {
     Lang::Fr
 }
@@ -533,6 +591,8 @@ impl Default for Config {
             others: Others::Ask,
             may_close: vec![],
             animations: true,
+            welcomed: false,
+            seen: env!("CARGO_PKG_VERSION").into(),
             updates: false,
             profiles: presets(),
             rules: vec![],
@@ -551,6 +611,7 @@ pub(crate) fn clamp(v: &mut f32, lo: f32, hi: f32, def: f32) {
 impl Config {
     /// Ramène toute valeur (fichier édité à la main compris) dans des bornes sûres.
     pub fn normalize(&mut self) {
+        self.seen.truncate(self.seen.char_indices().nth(20).map_or(self.seen.len(), |c| c.0));
         self.fps = self.fps.clamp(5, 60);
         clamp(&mut self.brightness, 0.0, 1.0, 1.0);
         self.fade_ms = self.fade_ms.min(5000);

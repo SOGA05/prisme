@@ -8,10 +8,13 @@ pub const FIELD_W: f32 = 172.0;
 
 /// Carte : un groupe de réglages qui vont ensemble.
 pub fn card<R>(ui: &mut Ui, f: impl FnOnce(&mut Ui) -> R) -> R {
-    let r = Frame::new().fill(PANEL).corner_radius(ROUND).inner_margin(Margin::symmetric(16, 14)).show(ui, |ui| {
+    let under = ui.painter().add(Shape::Noop);
+    let r = Frame::new().inner_margin(Margin::symmetric(16, 14)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.with_layout(Layout::top_down(Align::LEFT), f).inner
     });
+    let shape = lit(ui.ctx(), r.response.rect, ROUND, PANEL);
+    ui.painter().set(under, shape);
     ui.add_space(GAP - ui.spacing().item_spacing.y);
     r.inner
 }
@@ -21,6 +24,65 @@ pub fn group<R>(ui: &mut Ui, t: &str, f: impl FnOnce(&mut Ui) -> R) -> R {
         f(ui)
     })
 }
+/// Fenêtre posée au milieu, qui monte en s'éclairant.
+pub fn modal<R>(ctx: &Context, id: &str, width: f32, f: impl FnOnce(&mut Ui) -> R) -> ModalResponse<R> {
+    let id = Id::unique(id);
+    let k = ease(age(ctx, id), 0.0, 0.28);
+    let area = Modal::default_area(id).fade_in(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 26.0 * (1.0 - k)));
+    Modal::new(id).area(area).backdrop_color(Color32::from_black_alpha((160.0 * k) as u8)).frame(Frame::NONE).show(ctx, |ui| {
+        ui.multiply_opacity(k);
+        let under = ui.painter().add(Shape::Noop);
+        let r = Frame::new().inner_margin(20).show(ui, |ui| {
+            ui.set_width(width);
+            f(ui)
+        });
+        let shadow = Shape::from(ctx.global_style().visuals.window_shadow.as_shape(r.response.rect, 18));
+        ui.painter().set(under, Shape::Vec(vec![shadow, lit(ctx, r.response.rect, 18, PANEL)]));
+        r.inner
+    })
+}
+/// Bouton dont la surface s'éclaire en douceur. Dans un menu, celui d'egui convient mieux.
+pub fn btn(ui: &mut Ui, t: impl Into<WidgetText>) -> Response {
+    let t = t.into();
+    if ui.layout().horizontal_justify() { ui.button(t) } else { button(ui, t, false) }
+}
+/// L'action principale d'une fenêtre, à la couleur de l'éclairage.
+pub fn primary(ui: &mut Ui, t: &str) -> Response {
+    button(ui, RichText::new(t).font(bold(14.0)).into(), true)
+}
+fn button(ui: &mut Ui, t: WidgetText, main: bool) -> Response {
+    let pad = ui.spacing().button_padding;
+    let name = t.text().to_string();
+    let g = t.into_galley(ui, None, ui.available_width() - 2.0 * pad.x, TextStyle::Button);
+    let size = vec2(g.size().x + 2.0 * pad.x, (g.size().y + 2.0 * pad.y).max(ui.spacing().interact_size.y));
+    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+    let on = ui.is_enabled();
+    resp.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, on, &name));
+    let h = anim(ui.ctx(), resp.id, resp.hovered() || resp.has_focus());
+    let down = anim(ui.ctx(), resp.id.with("appui"), resp.is_pointer_button_down_on());
+    let acc = accent(ui.ctx());
+    let (bg, fg) = if main { (acc.lerp_to_gamma(Color32::WHITE, 0.22 * h), ink(acc)) } else { (RAISED.lerp_to_gamma(HOVER, h), TEXT.lerp_to_gamma(Color32::WHITE, h)) };
+    let q = r.shrink(1.2 * down);
+    let p = ui.painter();
+    if main {
+        p.add(Shadow { offset: [0, 2], blur: 14, spread: 0, color: acc.gamma_multiply(0.10 + 0.25 * h) }.as_shape(q, 8));
+    }
+    p.rect_filled(q, 8.0, bg);
+    p.rect_stroke(q, 8.0, Stroke::new(1.0, Color32::from_white_alpha((10.0 + 26.0 * h) as u8)), StrokeKind::Inside);
+    p.galley(q.center() - g.size() / 2.0, g, fg);
+    focus_ring(ui, &resp, r, 8);
+    resp
+}
+/// Contenu qui se déplie sous un interrupteur.
+pub fn reveal(ui: &mut Ui, id: Id, open: bool, f: impl FnOnce(&mut Ui)) {
+    let mut s = collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
+    s.set_open(open);
+    s.show_body_unindented(ui, |ui| {
+        ui.set_width(ui.available_width());
+        f(ui)
+    });
+}
+
 /// Réglages repliés : une ligne cliquable, puis le contenu qui se déroule.
 pub fn fold(ui: &mut Ui, t: &str, f: impl FnOnce(&mut Ui)) {
     let id = ui.make_persistent_id(t);
@@ -299,7 +361,31 @@ pub fn palettes() -> Vec<(&'static str, Vec<Stop>)> {
         ("Glace", stops(&[(0.0, 0x0a2a6a), (0.6, 0x63c7ff), (1.0, 0xffffff)])),
         ("Néon", stops(&[(0.0, 0xff0a78), (0.5, 0x7a1cff), (1.0, 0x00e5ff)])),
         ("Cerisier", stops(&[(0.0, 0x5a0f35), (0.5, 0xff6fa5), (1.0, 0xffe3ec)])),
+        ("Aurore", stops(&[(0.0, 0x001a2c), (0.4, 0x00c98d), (0.7, 0x00a7e0), (1.0, 0x9be870)])),
+        ("Synthwave", stops(&[(0.0, 0x1a0b4b), (0.35, 0x8a1cff), (0.7, 0xff2d95), (1.0, 0xffb347)])),
+        ("Barbe à papa", stops(&[(0.0, 0x7ad7ff), (0.5, 0xc9a4ff), (1.0, 0xff9ed2)])),
+        ("Tropiques", stops(&[(0.0, 0x00b8a9), (0.5, 0xffd447), (1.0, 0xff4f6d)])),
+        ("Menthe", stops(&[(0.0, 0x003b36), (0.5, 0x1ed6a4), (1.0, 0xd9ffee)])),
+        ("Or", stops(&[(0.0, 0x3a1c00), (0.5, 0xd98a00), (1.0, 0xffe9a8)])),
+        ("Améthyste", stops(&[(0.0, 0x1c0638), (0.5, 0x7b2cff), (1.0, 0xe3c2ff)])),
+        ("Automne", stops(&[(0.0, 0x5a1206), (0.4, 0xc8441a), (0.75, 0xf0a030), (1.0, 0x8a9a2a)])),
+        ("Galaxie", stops(&[(0.0, 0x05062a), (0.4, 0x3a2bd6), (0.75, 0xd04bff), (1.0, 0xffe1f5)])),
+        ("Rubis et saphir", stops(&[(0.0, 0xff1437), (0.5, 0x3a0a5a), (1.0, 0x1450ff)])),
+        ("Pastel", stops(&[(0.0, 0xffb3ba), (0.25, 0xffdfba), (0.5, 0xfdffba), (0.75, 0xbaffc9), (1.0, 0xbae1ff)])),
+        ("Noir et blanc", stops(&[(0.0, 0x000000), (1.0, 0xffffff)])),
     ]
+}
+/// Palette inventée : trois à cinq couleurs dont les teintes s'accordent toujours.
+pub fn surprise(seed: u32) -> Vec<Stop> {
+    let r = |k: u32| prisme::expr::hash(seed ^ k.wrapping_mul(0x9e37));
+    let n = 3 + (r(1) * 3.0) as usize;
+    // teintes voisines, complémentaires ou en triangle
+    let step = [0.07, 0.12, 0.45, 0.33][(r(2) * 4.0) as usize % 4];
+    (0..n).map(|i| {
+        let k = i as u32;
+        let c = prisme::expr::hsv(r(3) + step * i as f32, 0.7 + 0.3 * r(10 + k), 0.55 + 0.45 * r(20 + k));
+        Stop { pos: i as f32 / (n - 1) as f32, color: c.map(|v| (v * 255.0) as u8) }
+    }).collect()
 }
 
 pub fn palette_editor(ui: &mut Ui, p: &mut Vec<Stop>, sel: &mut usize) -> bool {
@@ -371,7 +457,7 @@ pub fn palette_editor(ui: &mut Ui, p: &mut Vec<Stop>, sel: &mut usize) -> bool {
             });
         }
         ui.menu_button(tr("Palettes"), |ui| {
-            for (n, v) in palettes() {
+            ScrollArea::vertical().max_height(400.0).show(ui, |ui| for (n, v) in palettes() {
                 let n = tr(n);
                 let (r, resp) = ui.allocate_exact_size(vec2(220.0, 28.0), Sense::click());
                 resp.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, n));
@@ -385,10 +471,15 @@ pub fn palette_editor(ui: &mut Ui, p: &mut Vec<Stop>, sel: &mut usize) -> bool {
                     ch = true;
                     ui.close();
                 }
-            }
+            });
         });
-        if ui.button(tr("Inverser")).clicked() {
+        if icon_button(ui, icon::SWAP, "Inverser", true).clicked() {
             p.iter_mut().for_each(|s| s.pos = 1.0 - s.pos);
+            ch = true;
+        }
+        if icon_button(ui, icon::DICE, "Inventer une palette", true).clicked() {
+            *p = surprise(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()));
+            *sel = 0;
             ch = true;
         }
     });

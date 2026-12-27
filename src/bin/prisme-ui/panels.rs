@@ -12,10 +12,15 @@ use std::time::Duration;
 /// Effets classés par intention, pas par ordre alphabétique.
 pub const FAMILIES: &[(&str, &[Effect])] = &[
     ("Couleurs", &[Effect::Solid, Effect::Gradient, Effect::Breathing, Effect::Paint]),
-    ("Mouvement", &[
-        Effect::Wave, Effect::Cycle, Effect::Aurora, Effect::Plasma, Effect::Fire, Effect::Spiral, Effect::Radial,
-        Effect::Comet, Effect::Meteor, Effect::Tide, Effect::Flow, Effect::Water, Effect::Stack, Effect::Cram, Effect::Spring,
-        Effect::Scan, Effect::Neon, Effect::Random, Effect::Rain, Effect::Storm, Effect::Twinkle, Effect::Strobe,
+    ("Vagues et mouvements", &[
+        Effect::Wave, Effect::Cycle, Effect::Prism, Effect::Tide, Effect::Flow, Effect::Comet, Effect::Meteor, Effect::Scan,
+        Effect::Stack, Effect::Cram, Effect::Spring, Effect::Helix, Effect::Heartbeat, Effect::Neon, Effect::Random, Effect::Beacon, Effect::Strobe,
+    ]),
+    ("Nature", &[
+        Effect::Aurora, Effect::Fire, Effect::Water, Effect::Rain, Effect::Storm, Effect::Twinkle, Effect::Fireflies, Effect::Fireworks,
+    ]),
+    ("Formes hypnotiques", &[
+        Effect::Plasma, Effect::Kaleido, Effect::Lava, Effect::Vortex, Effect::Spiral, Effect::Radial, Effect::Galaxy,
     ]),
     ("Réagit à tes touches", &[Effect::KeyFade, Effect::Ripple, Effect::Heatmap]),
     ("Réagit au son, à l'écran et au PC", &[Effect::Spectrum, Effect::Pulse, Effect::Ambient, Effect::Gauge]),
@@ -30,7 +35,7 @@ impl App {
         line(ui, |ui| {
             title(ui, "Profils");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(tr("Nouveau profil")).clicked() {
+                if btn(ui, tr("Nouveau profil")).clicked() {
                     self.pick = Some(Pick::Profile);
                 }
             });
@@ -68,6 +73,7 @@ impl App {
                 let sel = anim(&ctx, resp.id.with("choisi"), on);
                 let p = ui.painter().clone();
                 let press = if resp.is_pointer_button_down_on() { 1.5 } else { 0.0 };
+                shine(&p, pic, &self.cfg.profiles[i].layers, h.max(sel * 0.8));
                 self.previews.paint(&p, pic.shrink(press), 10, &format!("profil {name}"), &self.cfg.profiles[i].layers);
                 p.rect_stroke(pic.shrink(press), 10.0, Stroke::new(1.0, Color32::from_white_alpha((18.0 + 90.0 * h) as u8)), StrokeKind::Inside);
                 if sel > 0.0 {
@@ -94,20 +100,20 @@ impl App {
                     del = Some(i);
                 }
                 resp.context_menu(|ui| {
-                    if ui.button(tr("Renommer")).clicked() {
+                    if btn(ui, tr("Renommer")).clicked() {
                         self.rename = Some((name.clone(), name.clone()));
                         ui.close();
                     }
-                    if ui.button(tr("Dupliquer")).clicked() {
+                    if btn(ui, tr("Dupliquer")).clicked() {
                         self.copy_profile(i);
                         ui.close();
                     }
-                    if ui.button(tr("Copier pour partager")).clicked() {
+                    if btn(ui, tr("Copier pour partager")).clicked() {
                         ui.ctx().copy_text(serde_json::to_string_pretty(&self.cfg.profiles[i]).unwrap_or_default());
                         self.say(tf("« {} » est copié : colle-le où tu veux", &[&name]), false);
                         ui.close();
                     }
-                    if n > 1 && ui.button(tr("Supprimer")).clicked() {
+                    if n > 1 && btn(ui, tr("Supprimer")).clicked() {
                         del = Some(i);
                         ui.close();
                     }
@@ -196,7 +202,7 @@ impl App {
         line(ui, |ui| {
             title(ui, "Calques");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(tr("Ajouter un effet")).clicked() {
+                if btn(ui, tr("Ajouter un effet")).clicked() {
                     self.pick = Some(Pick::Add);
                 }
             });
@@ -351,7 +357,7 @@ impl App {
         }
         resp.context_menu(|ui| {
             for (t, a) in [("Monter", Act::Up), ("Descendre", Act::Down), ("Dupliquer", Act::Copy), ("Supprimer", Act::Delete)] {
-                if ui.button(tr(t)).clicked() {
+                if btn(ui, tr(t)).clicked() {
                     act = a;
                     ui.close();
                 }
@@ -393,12 +399,12 @@ impl App {
             if e == Effect::Paint {
                 line(ui, |ui| {
                     ui.color_edit_button_srgb(&mut self.brush);
-                    if ui.button(tr("Tout remplir")).clicked() {
+                    if btn(ui, tr("Tout remplir")).clicked() {
                         let zs = &l.zones;
                         let fill: Vec<_> = self.leds.iter().filter(|d| zs.is_empty() || zs.iter().any(|z| **z == *d.zid)).map(|d| (d.id.clone(), self.brush)).collect();
                         l.paint.extend(fill);
                     }
-                    if ui.button(tr("Effacer")).clicked() {
+                    if btn(ui, tr("Effacer")).clicked() {
                         l.paint.clear();
                     }
                 });
@@ -521,7 +527,7 @@ impl App {
                 if matches!(id.as_str(), AL80 | AIO) && !was && self.cfg.zones[id].enabled {
                     self.cfg.settle(id);
                 }
-                let open = self.cfg.zones[id].enabled && self.cfg.zones[id].leds > 0 && ui.button(tr("Personnaliser")).clicked();
+                let open = self.cfg.zones[id].enabled && self.cfg.zones[id].leds > 0 && btn(ui, tr("Personnaliser")).clicked();
                 (gone, open)
             });
             if open {
@@ -549,7 +555,7 @@ impl App {
             }
             fold(ui, "Les couleurs sautent ?", |ui| {
                 hint(ui, "Un autre logiciel pilote sans doute les mêmes LED.");
-                if ui.button(tr("Chercher les autres logiciels RGB")).clicked() {
+                if btn(ui, tr("Chercher les autres logiciels RGB")).clicked() {
                     self.others.look(&self.cfg, true, self.live);
                 }
             });
@@ -563,15 +569,11 @@ impl App {
         toggle_with(ui, &mut z.enabled, &name, bold(15.0));
         let mut forget = false;
         if z.ext.is_some() && !online {
-            row(ui, "Hors ligne", |ui| forget = ui.button(tr("Retirer")).clicked());
+            row(ui, "Hors ligne", |ui| forget = btn(ui, tr("Retirer")).clicked());
         }
         // les réglages se déplient quand l'appareil est allumé
-        let t = anim(ui.ctx(), Id::unique(("zone ouverte", id)), z.enabled);
-        if t <= 0.0 {
-            return forget;
-        }
-        ui.push_id(id, |ui| {
-            ui.multiply_opacity(t);
+        let open = z.enabled;
+        reveal(ui, Id::unique(("zone ouverte", id)), open, |ui| {
             if let Some(r) = z.ext.as_ref().filter(|e| e.resizable()).map(|e| e.range) {
                 row(ui, "LED branchées", |ui| named(&ui.add(DragValue::new(&mut z.leds).range(r.0..=r.1).speed(0.2)), accesskit::Role::SpinButton, "LED branchées"));
                 if z.leds == 0 {
@@ -644,11 +646,19 @@ impl App {
             group(ui, "À propos", |ui| {
                 hint(ui, &tf("Prisme {}, logiciel libre (GPL-3.0)", &[env!("CARGO_PKG_VERSION")]));
                 self.about_updates(ui);
+                ui.horizontal_wrapped(|ui| {
+                    if btn(ui, tr("Quoi de neuf ?")).clicked() {
+                        self.news = true;
+                    }
+                    if btn(ui, tr("Revoir la visite")).clicked() {
+                        self.start_tour();
+                    }
+                });
                 ui.separator();
-                if ui.button(tr("Signaler un problème")).clicked() {
+                if btn(ui, tr("Signaler un problème")).clicked() {
                     self.make_report();
                 }
-                if ui.button(tr("Ouvrir le dossier de configuration")).clicked() {
+                if btn(ui, tr("Ouvrir le dossier de configuration")).clicked() {
                     self.browse(&Config::dir().to_string_lossy());
                 }
             });
@@ -679,12 +689,12 @@ impl App {
         }
         let m = ui.menu_button(tr("Ajouter une application"), |ui| {
             for a in &self.apps {
-                if ui.button(a).clicked() {
+                if btn(ui, a).clicked() {
                     self.cfg.rules.push(Rule { exe: a.clone(), profile: self.cfg.active.clone() });
                     ui.close();
                 }
             }
-            if ui.button(tr("Saisir un nom...")).clicked() {
+            if btn(ui, tr("Saisir un nom...")).clicked() {
                 self.cfg.rules.push(Rule { exe: String::new(), profile: self.cfg.active.clone() });
                 ui.close();
             }
@@ -702,8 +712,7 @@ impl App {
         let size = ctx.content_rect().size();
         let cols = (((size.x - 120.0) / 174.0) as usize).clamp(3, 5);
         let width = cols as f32 * 164.0 + (cols - 1) as f32 * 10.0;
-        let r = Modal::new(Id::unique("galerie")).backdrop_color(Color32::from_black_alpha(150)).frame(Frame::window(&ctx.global_style()).inner_margin(20)).show(ctx, |ui| {
-            ui.set_width(width);
+        let r = modal(ctx, "galerie", width, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(tr(match pick {
                     Pick::Add => "Ajouter un effet",
@@ -718,15 +727,15 @@ impl App {
                 ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
                 if pick == Pick::Profile {
                     ui.horizontal(|ui| {
-                        if ui.button(tr("Profil vide")).clicked() {
+                        if btn(ui, tr("Profil vide")).clicked() {
                             self.add_profile(tr("Mon profil"), vec![]);
                             done = true;
                         }
-                        if ui.button(tr("Copie du profil actif")).clicked() {
+                        if btn(ui, tr("Copie du profil actif")).clicked() {
                             self.copy_profile(self.cur());
                             done = true;
                         }
-                        if ui.button(tr("Coller un profil partagé")).clicked() {
+                        if btn(ui, tr("Coller un profil partagé")).clicked() {
                             self.import = Some(Default::default());
                             done = true;
                         }
@@ -768,7 +777,11 @@ impl App {
     }
 
     fn choice(&mut self, ui: &mut Ui, name: &str, layers: &[Layer]) -> bool {
-        let (r, resp) = ui.allocate_exact_size(vec2(164.0, 106.0), Sense::click());
+        self.tile(ui, vec2(164.0, 106.0), name, layers)
+    }
+    /// Vignette animée ; au survol, elle se soulève et éclaire ce qui l'entoure de ses propres couleurs.
+    pub fn tile(&mut self, ui: &mut Ui, size: Vec2, name: &str, layers: &[Layer]) -> bool {
+        let (r, resp) = ui.allocate_exact_size(size, Sense::click());
         resp.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, name));
         if resp.gained_focus() {
             resp.scroll_to_me(None);
@@ -779,10 +792,13 @@ impl App {
         let h = anim(ui.ctx(), resp.id, resp.hovered() || resp.has_focus());
         let press = if resp.is_pointer_button_down_on() { 1.5 } else { 0.0 };
         let p = ui.painter().clone();
-        let img = Rect::from_min_size(r.min, vec2(r.width(), 80.0)).shrink(press);
+        let img = Rect::from_min_size(r.min, vec2(r.width(), size.y - 26.0)).shrink(press).translate(vec2(0.0, -2.0 * h));
+        shine(&p, img, layers, h);
         self.previews.paint(&p, img, 10, &format!("galerie {name}"), layers);
         p.rect_stroke(img, 10.0, Stroke::new(1.0 + h, Color32::from_white_alpha((18.0 + 200.0 * h) as u8)), StrokeKind::Inside);
-        p.text(pos2(r.left() + 2.0, r.bottom() - 12.0), Align2::LEFT_CENTER, name, font(14.0), DIM.lerp_to_gamma(TEXT, h));
+        let (f, c) = (font(if size.x < 150.0 { 13.0 } else { 14.0 }), DIM.lerp_to_gamma(TEXT, h));
+        let g = one_line(&p, name, f, c, r.width() - 2.0);
+        p.galley(pos2(r.left() + 2.0, r.bottom() - 12.0 - g.size().y / 2.0), g, c);
         resp.clicked()
     }
 
@@ -810,8 +826,7 @@ impl App {
     pub fn import_window(&mut self, ctx: &Context) {
         let Some((mut txt, mut err)) = self.import.take() else { return };
         let mut keep = true;
-        let r = Modal::new(Id::unique("import")).show(ctx, |ui| {
-            ui.set_width(440.0);
+        let r = modal(ctx, "import", 440.0, |ui| {
             ui.heading(tr("Coller un profil partagé"));
             hint(ui, "Colle ici le texte d'un profil copié depuis Prisme.");
             ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
@@ -822,7 +837,7 @@ impl App {
                 ui.label(RichText::new(&err).color(WARN));
             }
             ui.horizontal(|ui| {
-                if ui.button(tr("Ajouter ce profil")).clicked() {
+                if btn(ui, tr("Ajouter ce profil")).clicked() {
                     match serde_json::from_str::<Profile>(&txt) {
                         Ok(p) => {
                             self.add_profile(&p.name, p.layers);
@@ -831,7 +846,7 @@ impl App {
                         Err(e) => err = tf("Ce texte n'est pas un profil valide (ligne {}).", &[&e.line().to_string()]),
                     }
                 }
-                if ui.button(tr("Annuler")).clicked() {
+                if btn(ui, tr("Annuler")).clicked() {
                     keep = false;
                 }
             });
@@ -860,7 +875,7 @@ impl App {
                     ui.label(text);
                     if undo {
                         ui.add_space(6.0);
-                        if ui.button(tr("Annuler la suppression")).clicked() {
+                        if btn(ui, tr("Annuler la suppression")).clicked() {
                             self.undo();
                             self.toast = None;
                         }
@@ -870,6 +885,15 @@ impl App {
         });
         ctx.request_repaint_after(Duration::from_millis(if k < 1.0 { 0 } else { 100 }));
     }
+}
+
+/// Lueur autour d'une vignette, à la couleur moyenne de ce qu'elle montre.
+fn shine(p: &Painter, r: Rect, layers: &[Layer], k: f32) {
+    let Some(l) = layers.iter().rev().find(|l| l.enabled).filter(|_| k > 0.0) else { return };
+    let c = (0..5).map(|i| c32(sample(&l.palette, 0.1 + i as f32 * 0.2))).fold([0u32; 3], |a, c| [a[0] + c.r() as u32, a[1] + c.g() as u32, a[2] + c.b() as u32]);
+    let hi = c.iter().max().copied().unwrap_or(1).max(1) as f32;
+    let c = c.map(|v| (v as f32 / hi * 255.0) as u8);
+    p.add(Shadow { offset: [0, 3], blur: 20, spread: 0, color: c32(c).gamma_multiply(0.42 * k) }.as_shape(r, 10));
 }
 
 const H_CARD: f32 = 48.0;

@@ -31,8 +31,8 @@ You don't have to take my word for it: Prisme shows its own cost live, at the bo
 
 ## What it does
 
-- **34 effects** to stack in layers, with 8 blending modes: waves, fire, aurora, rain, audio spectrum, screen ambience, key ripples...
-- **Everything is adjustable**: palettes, speed, scale, angle, center, lit zones.
+- **44 effects** to stack in layers, with 8 blending modes: waves, fire, aurora, galaxy, fireworks, rain, audio spectrum, screen ambience, key ripples...
+- **Everything is adjustable**: 20 ready-made palettes or your own, speed, scale, angle, center, lit zones.
 - **Key by key**: paint each key or LED, or give a device its own effect.
 - **Reacts** to sound, screen, keys, processor, graphics card and its temperature.
 - **Scripts** to create your own effects in a few lines.

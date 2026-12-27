@@ -31,8 +31,8 @@ Tu n'as pas à me croire : Prisme affiche son propre coût en direct, en bas à 
 
 ## Ce que ça fait
 
-- **34 effets** à empiler en calques, avec 8 modes de mélange : vagues, feu, aurore, pluie, spectre audio, ambiance écran, ondes de frappe...
-- **Tout est réglable** : palettes, vitesse, échelle, angle, centre, zones éclairées.
+- **44 effets** à empiler en calques, avec 8 modes de mélange : vagues, feu, aurore, galaxie, feux d'artifice, pluie, spectre audio, ambiance écran, ondes de frappe...
+- **Tout est réglable** : 20 palettes prêtes ou les tiennes, vitesse, échelle, angle, centre, zones éclairées.
 - **Touche par touche** : peins chaque touche ou LED, ou donne à un appareil un effet rien que pour lui.
 - **Réactif** au son, à l'écran, aux touches, au processeur, à la carte graphique et à sa température.
 - **Scripts** pour créer tes propres effets en quelques lignes.

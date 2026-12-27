@@ -33,6 +33,8 @@ pub mod icon {
     pub const KEYS: &str = "\u{E765}";
     pub const SCREEN: &str = "\u{E7F4}";
     pub const GEAR: &str = "\u{E713}";
+    pub const SWAP: &str = "\u{E8AB}";
+    pub const DICE: &str = "\u{E8B1}";
     pub const COLOR: &str = "\u{E790}";
 }
 
@@ -157,6 +159,26 @@ pub fn glide(ctx: &Context, id: Id, target: f32) -> f32 {
     v
 }
 
+/// Secondes depuis que `id` est à l'écran ; repart de zéro s'il avait disparu. Infini si les animations sont coupées.
+pub fn age(ctx: &Context, id: Id) -> f32 {
+    let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
+    let last: Option<(f64, u64)> = ctx.data(|d| d.get_temp(id.with("age")));
+    let start = last.filter(|(_, p)| pass.saturating_sub(*p) <= 2).map_or(now, |l| l.0);
+    ctx.data_mut(|d| d.insert_temp(id.with("age"), (start, pass)));
+    if motion(ctx) <= 0.0 {
+        return f32::INFINITY;
+    }
+    let t = (now - start) as f32;
+    if t < 0.8 {
+        ctx.request_repaint();
+    }
+    t
+}
+/// Avancée d'une arrivée, de 0 à 1, après un délai.
+pub fn ease(age: f32, delay: f32, time: f32) -> f32 {
+    emath::easing::cubic_out(((age - delay) / time).clamp(0.0, 1.0))
+}
+
 // ---------------------------------------------------------------- Lumière
 
 pub const COLS: usize = 24;
@@ -245,8 +267,51 @@ pub fn set_accent(ctx: &Context, c: Color32) {
     }
 }
 
+type Sky = std::sync::Arc<([[f32; 3]; COLS], Rect)>;
+/// Partage la lumière du moment avec toutes les cartes de la fenêtre.
+pub fn set_sky(ctx: &Context, l: &Light, full: Rect) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("ciel"), Sky::new((l.below, full))));
+}
+/// Lumière qui tombe sur une surface, selon sa place dans la fenêtre.
+fn falling(ctx: &Context, r: Rect) -> Option<Vec<[f32; 3]>> {
+    let s: Sky = ctx.data(|d| d.get_temp(Id::unique("ciel")))?;
+    let (c, full) = (&s.0, s.1);
+    Some((0..13).map(|i| {
+        let x = ((lerp(r.x_range(), i as f32 / 12.0) - full.left()) / full.width()).clamp(0.0, 1.0) * (COLS - 1) as f32;
+        let (a, b) = (c[x as usize], c[(x as usize + 1).min(COLS - 1)]);
+        std::array::from_fn(|k| a[k] + (b[k] - a[k]) * x.fract())
+    }).collect())
+}
+/// Une surface éclairée par les LED : un voile de couleur en haut, et l'arête qui accroche la lumière.
+pub fn lit(ctx: &Context, r: Rect, round: u8, fill: Color32) -> Shape {
+    let mut v = vec![Shape::rect_filled(r, round, fill), Shape::rect_stroke(r, round, Stroke::new(1.0, Color32::from_white_alpha(9)), StrokeKind::Inside)];
+    if let Some(c) = falling(ctx, r) {
+        let edge = Rect::from_min_size(r.min, vec2(r.width(), r.height().min(90.0))).shrink2(vec2(round as f32 * 0.5, 0.0));
+        v.push(Shape::mesh(spill_mesh(edge, &c, 0.10)));
+        let mut m = Mesh::default();
+        let line = r.shrink2(vec2(round as f32, 0.0));
+        for (i, c) in c.iter().enumerate() {
+            let t = i as f32 / 12.0;
+            let k = (t.min(1.0 - t) * 4.0).min(1.0);
+            let x = lerp(line.x_range(), t);
+            m.colored_vertex(pos2(x, r.top()), add(*c, 0.62 * k));
+            m.colored_vertex(pos2(x, r.top() + 1.0), add(*c, 0.62 * k));
+            if i > 0 {
+                let b = i as u32 * 2;
+                m.add_triangle(b - 2, b - 1, b);
+                m.add_triangle(b - 1, b, b + 1);
+            }
+        }
+        v.push(Shape::mesh(m));
+    }
+    Shape::Vec(v)
+}
+
 /// Lumière qui s'éteint en descendant, et sur les côtés.
 pub fn spill(p: &Painter, r: Rect, c: &[[f32; 3]], k: f32) {
+    p.add(spill_mesh(r, c, k));
+}
+fn spill_mesh(r: Rect, c: &[[f32; 3]], k: f32) -> Mesh {
     let mut m = Mesh::default();
     let n = c.len();
     for (i, c) in c.iter().enumerate() {
@@ -264,7 +329,7 @@ pub fn spill(p: &Painter, r: Rect, c: &[[f32; 3]], k: f32) {
             }
         }
     }
-    p.add(m);
+    m
 }
 
 #[cfg(test)]
