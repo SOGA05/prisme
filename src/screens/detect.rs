@@ -36,7 +36,7 @@ pub fn detect() -> Vec<Found> {
 }
 
 /// Identifiants (constructeur, modèle) des périphériques USB présents.
-fn usb() -> BTreeSet<(u16, u16)> {
+pub fn usb() -> BTreeSet<(u16, u16)> {
     let mut out = BTreeSet::new();
     unsafe {
         let Ok(set) = SetupDiGetClassDevsW(None, w!("USB"), None, DIGCF_PRESENT | DIGCF_ALLCLASSES) else { return out };

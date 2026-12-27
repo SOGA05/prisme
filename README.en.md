@@ -31,7 +31,7 @@ You don't have to take my word for it: Prisme shows its own cost live, at the bo
 
 ## What it does
 
-- **29 effects** to stack in layers, with 8 blending modes: waves, fire, aurora, rain, audio spectrum, screen ambience, key ripples...
+- **34 effects** to stack in layers, with 8 blending modes: waves, fire, aurora, rain, audio spectrum, screen ambience, key ripples...
 - **Everything is adjustable**: palettes, speed, scale, angle, center, lit zones.
 - **Key by key**: paint each key or LED, or give a device its own effect.
 - **Reacts** to sound, screen, keys, processor, graphics card and its temperature.
@@ -101,7 +101,7 @@ The last line gives the color, computed for each LED:
 
 ## Privacy and security
 
-- Internet is used only if you click "Install OpenRGB", to download it from GitHub. After that, Prisme talks to OpenRGB on your own PC only.
+- Internet is used only when you ask, and only to reach GitHub: "Install OpenRGB" and "Check for updates". Checking each time the window opens is off by default. "Report a problem" prepares a text you read and copy yourself: nothing is sent. After that, Prisme talks to OpenRGB on your own PC only.
 - Sound, screen and keyboard are only read if the active profile uses them.
 - Typing effects use the position of keys, kept in memory for 4 seconds and never saved.
 - LED drivers write nothing to your devices' permanent memory. A TRYX screen stores your media in its own memory, because that is how it works: Prisme deletes nothing there and never touches the firmware.

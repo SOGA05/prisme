@@ -6,13 +6,16 @@ use eframe::egui::*;
 use prisme::lang::{msg, tf, tr};
 use prisme::model::{Config, Others as Policy};
 use prisme::rivals::{self, Also, Rival};
+use prisme::report::{self, Facts};
 use prisme::server::{self, Phase};
+use prisme::update::{self, Release};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
 type List = Vec<&'static Rival>;
 type Done = Result<(), String>;
+type News = Result<Option<Release>, String>;
 
 /// Recherche et fermeture des autres logiciels RGB, hors du fil de la fenêtre.
 #[derive(Default)]
@@ -56,12 +59,154 @@ pub struct Install {
     pub error: String,
 }
 
+/// Recherche et installation d'une nouvelle version de Prisme.
+#[derive(Default)]
+pub struct Updates {
+    search: Option<(Receiver<News>, bool)>,
+    pub found: Option<Release>,
+    job: Option<(Receiver<Done>, Arc<AtomicU32>)>,
+    pub error: String,
+    begun: bool,
+}
+impl Updates {
+    pub fn look(&mut self, asked: bool, live: bool) {
+        if self.search.is_some() || self.job.is_some() || !live {
+            return;
+        }
+        let (tx, rx) = channel();
+        std::thread::spawn(move || tx.send(update::check()));
+        self.error.clear();
+        self.search = Some((rx, asked));
+    }
+}
+fn bar(ui: &mut Ui, id: &str, p: &AtomicU32) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+    ui.painter().rect_filled(r, 3.0, RAISED);
+    let w = glide(ui.ctx(), Id::unique(id), r.width() * p.load(Relaxed) as f32 / 100.0);
+    ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(w, 6.0)), 3.0, accent(ui.ctx()));
+}
+
 fn names(l: &[&Rival]) -> String {
     l.iter().map(|r| r.name).collect::<Vec<_>>().join(", ")
 }
 
 impl App {
+    fn poll_updates(&mut self) {
+        if !std::mem::replace(&mut self.updates.begun, true) && self.cfg.updates {
+            self.updates.look(false, self.live);
+        }
+        if let Some((rx, asked)) = &self.updates.search {
+            let asked = *asked;
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => {}
+                r => {
+                    self.updates.search = None;
+                    match r.unwrap_or_else(|_| Err("La recherche a échoué. Vérifie ta connexion à Internet.".into())) {
+                        Ok(None) if asked => self.say(tr("Prisme est à jour").into(), false),
+                        Ok(r) => self.updates.found = r,
+                        // hors connexion, une recherche automatique se tait
+                        Err(e) if asked => self.updates.error = e,
+                        Err(_) => {}
+                    }
+                }
+            }
+        }
+        if let Some((rx, _)) = &self.updates.job {
+            match rx.try_recv() {
+                // réussite : l'installateur ferme cette fenêtre puis la rouvre
+                Err(TryRecvError::Empty) | Ok(Ok(())) => {}
+                Err(TryRecvError::Disconnected) if self.updates.error.is_empty() => {}
+                r => {
+                    self.updates.job = None;
+                    if let Ok(Err(e)) = r {
+                        self.updates.error = e;
+                    }
+                }
+            }
+        }
+    }
+    /// Carte « À propos » : version, recherche et installation.
+    pub fn about_updates(&mut self, ui: &mut Ui) {
+        if let Some((_, p)) = &self.updates.job {
+            hint(ui, "Mise à jour en cours. Prisme va se fermer puis se rouvrir.");
+            bar(ui, "mise à jour", p);
+            return;
+        }
+        if let Some(r) = self.updates.found.clone() {
+            ui.label(RichText::new(tf("Prisme {} est disponible", &[&r.version])).font(bold(14.5)));
+            ui.horizontal(|ui| {
+                // la version portable se remplace à la main
+                let can = update::installed() || !self.live;
+                if can && ui.button(RichText::new(tr("Mettre à jour")).font(bold(14.0))).clicked() && self.live {
+                    let (tx, rx) = channel();
+                    let p = Arc::new(AtomicU32::new(0));
+                    let q = p.clone();
+                    self.updates.error.clear();
+                    std::thread::spawn(move || tx.send(update::install(&r, &q)));
+                    self.updates.job = Some((rx, p));
+                }
+                if ui.button(tr("Voir les nouveautés")).clicked() {
+                    self.browse(update::PAGE);
+                }
+            });
+        } else if self.updates.search.is_some() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(tr("Recherche en cours...")).color(DIM).size(13.0));
+            });
+        } else if ui.button(tr("Chercher une mise à jour")).clicked() {
+            self.updates.look(true, self.live);
+        }
+        if !self.updates.error.is_empty() {
+            ui.label(RichText::new(msg(&self.updates.error)).color(WARN).size(13.0));
+        }
+        toggle(ui, &mut self.cfg.updates, "Chercher à chaque ouverture de cette fenêtre");
+        hint(ui, "Prisme interroge seulement GitHub, sans rien envoyer sur toi ni sur ton PC.");
+    }
+
+    pub fn make_report(&mut self) {
+        let live = self.live;
+        let screens = if live { prisme::screens::detect() } else { vec![] };
+        let states = self.screens.board.get().unwrap_or_default();
+        self.report = Some(report::text(&Facts {
+            cfg: &self.cfg, status: self.status, found: self.found, screens: &screens, states: &states,
+            others: if live { rivals::running(&self.cfg).iter().map(|r| r.name).collect() } else { vec![] },
+            usb: if live { prisme::screens::detect::usb().into_iter().collect() } else { vec![] },
+        }));
+    }
+    pub fn report_window(&mut self, ctx: &Context) {
+        let Some(text) = self.report.clone() else { return };
+        let mut keep = true;
+        let r = Modal::new(Id::unique("signalement")).frame(Frame::popup(&ctx.global_style()).inner_margin(20)).show(ctx, |ui| {
+            ui.set_width(560.0);
+            ui.heading(tr("Signaler un problème"));
+            hint(ui, "Copie ce résumé, puis colle-le dans ton message en expliquant ce qui ne va pas. Il décrit ton matériel, sans ton nom ni tes profils. Rien n'est envoyé tout seul.");
+            ui.add_space(4.0);
+            ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                let e = ui.add(TextEdit::multiline(&mut text.as_str()).code_editor().desired_width(f32::INFINITY));
+                e.widget_info(|| WidgetInfo::labeled(accesskit::Role::MultilineTextInput, true, tr("Résumé")));
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button(RichText::new(tr("Copier le résumé")).font(bold(14.0))).clicked() {
+                    ui.ctx().copy_text(text.clone());
+                    self.say(tr("Résumé copié").into(), false);
+                }
+                if ui.button(tr("Ouvrir un ticket sur GitHub")).clicked() {
+                    self.browse("https://github.com/SOGA05/prisme/issues/new/choose");
+                }
+                if ui.button(tr("Fermer")).clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if !keep || r.should_close() {
+            self.report = None;
+        }
+    }
+
     pub fn poll_helpers(&mut self) {
+        self.poll_updates();
         if !std::mem::replace(&mut self.others.begun, true) && self.cfg.others != Policy::Keep {
             self.others.look(&self.cfg, false, self.live);
         }
@@ -208,10 +353,7 @@ impl App {
         };
         if let Some((_, p)) = &self.install.job {
             say(ui, "Téléchargement d'OpenRGB...", DIM);
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
-            ui.painter().rect_filled(r, 3.0, RAISED);
-            let w = glide(ui.ctx(), Id::unique("téléchargement"), r.width() * p.load(Relaxed) as f32 / 100.0);
-            ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(w, 6.0)), 3.0, accent(ui.ctx()));
+            bar(ui, "téléchargement", p);
             return;
         }
         if !self.cfg.openrgb {
@@ -265,6 +407,9 @@ impl App {
                 }
                 if ui.button(tr("Site de PawnIO")).clicked() {
                     self.browse("https://pawnio.eu");
+                }
+                if ui.button(tr("Signaler un problème")).clicked() {
+                    self.make_report();
                 }
             });
         });

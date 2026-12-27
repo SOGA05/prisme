@@ -24,7 +24,8 @@ choices!(Effect {
     Radial = "Cercles", Spiral = "Spirale", Plasma = "Plasma", Aurora = "Aurore", Fire = "Feu",
     Twinkle = "Étoiles", Rain = "Pluie", Comet = "Comète", Meteor = "Météores", Tide = "Marée lumineuse",
     Stack = "Empilement", Water = "Reflets d'eau", Spring = "Ressort", Flow = "Flux lumineux", Storm = "Orage",
-    Strobe = "Stroboscope",
+    Strobe = "Stroboscope", Cycle = "Cycle de couleurs", Random = "Couleurs au hasard", Scan = "Balayage",
+    Cram = "Remplissage", Neon = "Néon",
     KeyFade = "Touches lumineuses", Ripple = "Ondes de frappe", Heatmap = "Carte de chaleur",
     Spectrum = "Spectre audio", Pulse = "Pulsation audio", Ambient = "Ambiance écran",
     Gauge = "Jauge système", Paint = "Peinture par LED", Script = "Script",
@@ -70,11 +71,11 @@ impl Effect {
     }
     pub fn has_angle(self) -> bool {
         use Effect::*;
-        matches!(self, Gradient | Wave | Aurora | Comet | Gauge | Meteor | Tide | Stack | Spring | Flow)
+        matches!(self, Gradient | Wave | Aurora | Comet | Gauge | Meteor | Tide | Stack | Spring | Flow | Scan | Cram | Neon)
     }
     pub fn has_scale(self) -> bool {
         use Effect::*;
-        !matches!(self, Solid | Breathing | Strobe | Twinkle | KeyFade | Ripple | Heatmap | Spectrum | Ambient | Gauge | Paint | Spring | Storm)
+        !matches!(self, Solid | Breathing | Strobe | Twinkle | KeyFade | Ripple | Heatmap | Spectrum | Ambient | Gauge | Paint | Spring | Storm | Cycle | Random | Scan | Neon)
     }
     /// Libellés des deux réglages propres à l'effet (None = sans objet).
     pub fn params(self) -> [Option<&'static str>; 2] {
@@ -92,6 +93,9 @@ impl Effect {
             Effect::Flow => [Some("Fond"), Some("Netteté")],
             Effect::Storm => [Some("Fréquence"), Some("Fond")],
             Effect::Strobe => [Some("Durée allumée"), None],
+            Effect::Random => [Some("Fondu"), None],
+            Effect::Scan => [Some("Épaisseur"), Some("Fond")],
+            Effect::Neon => [Some("Scintillement"), None],
             Effect::KeyFade => [Some("Durée"), Some("Étendue")],
             Effect::Ripple => [Some("Durée"), Some("Épaisseur")],
             Effect::Heatmap => [Some("Mémoire"), None],
@@ -224,6 +228,20 @@ impl Layer {
                 l.palette = stops(&[(0.0, 0x1e3cb8), (1.0, 0xf0f5ff)]);
                 (l.p1, l.p2, l.speed) = (0.35, 0.5, 1.0);
             }
+            Effect::Scan => {
+                l.palette = stops(&[(0.0, 0xff1e3c), (1.0, 0xff8a00)]);
+                (l.speed, l.p1, l.p2, l.fit) = (0.5, 0.3, 0.1, true);
+            }
+            Effect::Cram => {
+                l.palette = stops(&[(0.0, 0x00d5ff), (0.35, 0x7a1cff), (0.7, 0xff2d78), (1.0, 0xffb300)]);
+                (l.speed, l.fit) = (0.4, true);
+            }
+            Effect::Neon => {
+                l.palette = stops(&[(0.0, 0xff2fb3), (0.5, 0x23c8ff), (1.0, 0xff2fb3)]);
+                (l.speed, l.p1) = (0.2, 0.4);
+            }
+            Effect::Random => l.speed = 0.5,
+            Effect::Cycle => l.speed = 0.1,
             Effect::Radial => l.p2 = 0.0,
             Effect::Ambient => l.p1 = 0.6,
             _ => {}
@@ -478,6 +496,8 @@ pub struct Config {
     pub may_close: Vec<String>,
     /// Animations de la fenêtre de réglage.
     pub animations: bool,
+    /// Chercher une nouvelle version à l'ouverture de la fenêtre.
+    pub updates: bool,
     pub profiles: Vec<Profile>,
     pub rules: Vec<Rule>,
     pub zones: BTreeMap<String, ZoneCfg>,
@@ -506,6 +526,7 @@ impl Default for Config {
             others: Others::Ask,
             may_close: vec![],
             animations: true,
+            updates: false,
             profiles: presets(),
             rules: vec![],
             zones: BTreeMap::new(),

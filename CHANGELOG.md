@@ -1,5 +1,11 @@
 # Historique
 
+## 0.7.0
+
+- **Signaler un problème** : un bouton dans Réglages et dans « Un appareil manque ? » prépare un résumé à copier (version, matériel, état), sans ton nom ni tes profils. Rien n'est envoyé.
+- **Mises à jour depuis Prisme** : Réglages, « Chercher une mise à jour ». La recherche à chaque ouverture est à activer soi-même. L'installateur est vérifié par son empreinte.
+- **Cinq effets de plus**, 34 au total : Cycle de couleurs, Couleurs au hasard, Balayage, Remplissage et Néon.
+
 ## 0.6.0
 
 - **Écran du clavier YUNZII AL80** : son horloge mise à l'heure par Prisme, ou ton image, un GIF, une courte vidéo ou les mesures du PC. Pour ménager la mémoire de l'écran, Prisme n'envoie une image que si elle change, et les mesures toutes les 5 minutes au plus.

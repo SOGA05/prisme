@@ -16,8 +16,8 @@ body:
       required: true
   - type: textarea
     attributes:
-      label: Matériel détecté
-      description: Dans un terminal, lance `"%LOCALAPPDATA%\Programs\Prisme\prisme-probe.exe"` et colle le résultat.
+      label: Résumé
+      description: Dans Prisme, Réglages, « Signaler un problème », puis « Copier le résumé ». Colle-le ici.
       render: text
   - type: input
     attributes:

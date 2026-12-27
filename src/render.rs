@@ -437,6 +437,37 @@ impl Renderer {
                     let cloud = l.p2 * (0.4 + 0.6 * noise(x * 5.0 + ph * 0.25, y * 5.0));
                     (r.pal(flash * 1.4 + shift), (flash * 1.8).max(cloud))
                 }
+                Effect::Cycle => (r.cyc(ph + shift), 1.0),
+                Effect::Random => {
+                    // chaque LED change à son propre moment
+                    let t = ph + hash(id) * 97.0;
+                    let slot = t.floor() as i32;
+                    let tint = |s: i32| r.pal(hash(id.wrapping_mul(7919) ^ (s as u32).wrapping_mul(104_729)) + shift);
+                    (mix(tint(slot - 1), tint(slot), smooth(0.0, 0.02 + l.p1 * 0.98, t - t.floor())), 1.0)
+                }
+                Effect::Scan => {
+                    let at = 1.0 - (ph.rem_euclid(1.0) * 2.0 - 1.0).abs();
+                    let beam = (-((q - at) / (0.03 + l.p1 * 0.25)).powi(2)).exp();
+                    (r.pal(at + shift), beam.max(l.p2 * 0.5))
+                }
+                Effect::Cram => {
+                    // des blocs partent des deux bouts et se rejoignent au milieu, par-dessus la couleur d'avant
+                    let n = (scale * 6.0).round().clamp(2.0, 24.0);
+                    let cell = ((1.0 - (2.0 * q - 1.0).abs()).clamp(0.0, 0.999) * n).floor();
+                    let grown = (ph - ph.floor()) * (n + 2.0);
+                    let tint = |s: f32| r.pal((s * 0.37).rem_euclid(1.0) + shift);
+                    let k = smooth(0.0, 0.6, grown - cell);
+                    // le bloc qui arrive brille un instant
+                    let flash = if k > 0.0 { 0.7 * (-(grown - cell - 0.3).max(0.0) * 2.5).exp() } else { 0.0 };
+                    (mix(mix(tint(ph.floor() - 1.0), tint(ph.floor()), k), [1.0; 3], flash * k), 1.0)
+                }
+                Effect::Neon => {
+                    // un tube qui grésille par moments
+                    let slot = (ph * 40.0).floor() as i32 as u32;
+                    let spell = hash(((ph * 3.0).floor() as i32 as u32).wrapping_mul(131)) < l.p1 * 0.5;
+                    let off = spell && hash(slot.wrapping_mul(7919)) < 0.45;
+                    (r.cyc(q * 0.35 - ph + shift), if off { 0.18 } else { 0.92 + 0.08 * (ph * 25.0).sin() })
+                }
                 Effect::Strobe => (r.pal((ph.floor() * 0.37).fract()), (ph.rem_euclid(1.0) < l.p1) as u8 as f32),
                 Effect::KeyFade | Effect::Ripple => {
                     let (mut best, mut col) = (0.0f32, [0.0; 3]);

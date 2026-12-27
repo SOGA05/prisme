@@ -13,4 +13,6 @@ pub mod screens;
 pub mod win;
 pub mod al80;
 pub mod rivals;
+pub mod report;
 pub mod server;
+pub mod update;

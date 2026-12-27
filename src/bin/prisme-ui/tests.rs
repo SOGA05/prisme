@@ -377,6 +377,34 @@ fn activer_et_composer_un_ecran() {
 }
 
 #[test]
+fn signaler_un_probleme() {
+    let mut h = open();
+    click(&mut h, "Réglages");
+    click(&mut h, "Signaler un problème");
+    assert!(h.state().report.as_ref().unwrap().contains(env!("CARGO_PKG_VERSION")));
+    click(&mut h, "Copier le résumé");
+    assert_eq!(h.state().toast.as_ref().unwrap().0, "Résumé copié");
+    check(&h);
+    h.get_all_by_label("Fermer").last().unwrap().click();
+    h.run_steps(12);
+    assert!(h.state().report.is_none());
+}
+
+#[test]
+fn mise_a_jour_proposee_mais_jamais_cherchee_sans_accord() {
+    let mut h = open();
+    assert!(!h.state().cfg.updates, "Internet seulement si l'utilisateur le veut");
+    h.state_mut().updates.found = Some(prisme::update::Release { version: "9.9.9".into(), ..Default::default() });
+    h.run_steps(6);
+    click(&mut h, "Prisme 9.9.9 est disponible");
+    assert!(h.state().tab == Tab::Settings);
+    h.get_by_label("Mettre à jour");
+    click(&mut h, "Chercher à chaque ouverture de cette fenêtre");
+    assert!(h.state().cfg.updates);
+    check(&h);
+}
+
+#[test]
 fn ecran_du_clavier() {
     let mut h = on_screen("al80");
     click(&mut h, "Piloter cet écran");
@@ -558,6 +586,14 @@ fn captures() {
         for (n, t) in [("effet", Tab::Layer), ("appareils", Tab::Devices), ("reglages", Tab::Settings)] {
             s.spawn(move || shot(n, "", std, false, &|a| a.tab = t));
         }
+        s.spawn(|| shot("signalement", "", std, false, &|a| {
+            a.tab = Tab::Settings;
+            a.make_report();
+        }));
+        s.spawn(|| shot("maj", "", std, false, &|a| {
+            a.tab = Tab::Settings;
+            a.updates.found = Some(prisme::update::Release { version: "9.9.9".into(), ..Default::default() });
+        }));
         s.spawn(|| shot("arc", "", std, false, &|a| {
             a.tab = Tab::Layer;
             a.add_profile("Mon profil", presets()[2].layers.clone());
@@ -781,6 +817,12 @@ fn tout_est_traduit() {
         all.extend(view(&|a| a.add_profile("X2", vec![])));
         all.extend(view(&|a| a.tab = Tab::Devices));
         all.extend(view(&|a| a.tab = Tab::Settings));
+        all.extend(view(&|a| {
+            a.tab = Tab::Settings;
+            a.updates.found = Some(prisme::update::Release { version: "9.9.9".into(), ..Default::default() });
+            // le résumé lui-même s'adresse aux développeurs : il reste en français
+            a.report = Some("X".into());
+        }));
         all.extend(view(&|a| {
             a.others.propose(["msi", "razer", "corsair"].into_iter().filter_map(by_id).collect(), &Config::default());
         }));

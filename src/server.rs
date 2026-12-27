@@ -16,7 +16,7 @@ const URL: &str = "https://github.com/CalcProgrammer1/OpenRGB/releases/download/
 const SHA256: &str = "63291726c6fc84eb479ef2ee752e97e1187f6ce9c49fd27eee40ded588a8172a";
 const SIZE: u64 = 22_019_605;
 const VERSION: &str = "1.1";
-const NO_WINDOW: u32 = 0x0800_0000;
+pub(crate) const NO_WINDOW: u32 = 0x0800_0000;
 
 /// Où en est OpenRGB, transmis à l'interface dans [`crate::ipc::Status::server`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -56,7 +56,7 @@ fn find() -> Option<(PathBuf, bool)> {
 pub fn installed() -> bool {
     find().is_some()
 }
-fn system32(f: &str) -> PathBuf {
+pub(crate) fn system32(f: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32").join(f)
 }
 fn runtime() -> bool {
@@ -204,32 +204,35 @@ fn skip_known(dir: &Path, d: Detected) {
 
 // ---------------------------------------------------------------- Installation
 
-fn sha256(data: &[u8]) -> Option<String> {
+pub(crate) fn sha256(data: &[u8]) -> Option<String> {
     use windows::Win32::Security::Cryptography::*;
     let mut h = [0u8; 32];
     unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut h) }.is_ok().then(|| h.iter().map(|b| format!("{b:02x}")).collect())
 }
-/// Télécharge et range OpenRGB. `progress` va de 0 à 100. Les messages d'erreur sont en français, à traduire par `lang::msg`.
-pub fn install(progress: &AtomicU32) -> Result<(), String> {
-    let e = |m: &str| m.to_string();
-    let dir = home();
-    std::fs::create_dir_all(&dir).map_err(|_| e("Impossible d'écrire dans le dossier de Prisme."))?;
-    let zip = dir.join("telechargement.zip");
-    let _ = std::fs::remove_file(&zip);
+/// Télécharge un fichier avec l'outil de Windows. `progress` va de 0 à 95.
+pub(crate) fn fetch(url: &str, to: &Path, size: u64, progress: &AtomicU32) -> Result<(), String> {
     // curl et tar font partie de Windows depuis la version minimale demandée par Prisme
     let mut c = Command::new(system32("curl.exe"))
         .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "15", "--speed-limit", "1000", "--speed-time", "30", "-A", "Prisme", "-o"])
-        .arg(&zip).arg(URL).creation_flags(NO_WINDOW).spawn().map_err(|_| e("Le téléchargement n'a pas pu démarrer."))?;
+        .arg(to).arg(url).creation_flags(NO_WINDOW).spawn().map_err(|_| "Le téléchargement n'a pas pu démarrer.".to_string())?;
     let ok = loop {
-        let n = std::fs::metadata(&zip).map_or(0, |m| m.len());
-        progress.store((n * 95 / SIZE).min(95) as u32, Relaxed);
+        let n = std::fs::metadata(to).map_or(0, |m| m.len());
+        progress.store((n * 95 / size).min(95) as u32, Relaxed);
         match c.try_wait() {
             Ok(Some(s)) => break s.success(),
             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
             Err(_) => break false,
         }
     };
-    let r = if ok { unpack(&zip, SHA256, &dir.join(VERSION)) } else { Err(e("Le téléchargement a échoué. Vérifie ta connexion à Internet.")) };
+    if ok { Ok(()) } else { Err("Le téléchargement a échoué. Vérifie ta connexion à Internet.".into()) }
+}
+/// Télécharge et range OpenRGB. `progress` va de 0 à 100. Les messages d'erreur sont en français, à traduire par `lang::msg`.
+pub fn install(progress: &AtomicU32) -> Result<(), String> {
+    let dir = home();
+    std::fs::create_dir_all(&dir).map_err(|_| "Impossible d'écrire dans le dossier de Prisme.".to_string())?;
+    let zip = dir.join("telechargement.zip");
+    let _ = std::fs::remove_file(&zip);
+    let r = fetch(URL, &zip, SIZE, progress).and_then(|_| unpack(&zip, SHA256, &dir.join(VERSION)));
     let _ = std::fs::remove_file(&zip);
     progress.store(100, Relaxed);
     r

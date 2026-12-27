@@ -60,6 +60,9 @@ struct App {
     zoomed: String,
     others: helpers::Others,
     install: helpers::Install,
+    updates: helpers::Updates,
+    /// Résumé affiché par « Signaler un problème ».
+    report: Option<String>,
     drag_zone: Option<(String, bool)>,
     rename: Option<(String, String)>,
     import: Option<(String, String)>,
@@ -101,7 +104,7 @@ impl App {
         let (seq, cfg) = ipc.get_config().unwrap_or_else(|| (0, if live { Config::load() } else { Config::default() }));
         App {
             lang: cfg.lang, leds: layout::build(&cfg), ipc, live, cfg, seq, status: None, frame: vec![], tab: Tab::Layer, sel: 0, stop: 0,
-            brush: [255, 90, 0], brush_mode: LedMode::Fixed, solo: None, zoomed: String::new(), others: Default::default(), install: Default::default(), drag_zone: None, rename: None, import: None, pick: None, toast: None, undo: vec![], redo: vec![],
+            brush: [255, 90, 0], brush_mode: LedMode::Fixed, solo: None, zoomed: String::new(), others: Default::default(), install: Default::default(), updates: Default::default(), report: None, drag_zone: None, rename: None, import: None, pick: None, toast: None, undo: vec![], redo: vec![],
             changed_at: Instant::now(), step: true, autostart: live && win::autostart(),
             found: if live { devices::detected() } else { devices::Detected::ALL }, apps: vec![], script_err: Default::default(),
             started: Instant::now(), born: Instant::now(), light: Light::default(), previews: Default::default(),
@@ -318,6 +321,12 @@ impl App {
         } else if let Some(t) = self.notice() {
             ui.label(RichText::new(t).size(13.0).color(WARN));
         }
+        if let Some(r) = &self.updates.found {
+            ui.add_space(6.0);
+            if ui.button(tf("Prisme {} est disponible", &[&r.version])).clicked() {
+                self.tab = Tab::Settings;
+            }
+        }
         let left = ui.available_rect_before_wrap();
         let mut j = text::LayoutJob::simple_singleline(name, bold(23.0), TEXT);
         j.wrap = text::TextWrapping::truncate_at_width((left.width() - 16.0).max(60.0));
@@ -434,6 +443,7 @@ impl App {
         self.gallery(&ctx);
         self.import_window(&ctx);
         self.others_window(&ctx);
+        self.report_window(&ctx);
         if self.cfg != before {
             self.commit(before);
         }
@@ -464,6 +474,8 @@ fn main() -> eframe::Result {
         return Ok(());
     };
     let (Ok(ipc), Ok(board)) = (Ipc::open(), Board::named(&ipc::space())) else { return Ok(()) };
+    prisme::report::watch("prisme-ui");
+    prisme::update::tidy();
     lang::set(Lang::Auto);
     let opt = eframe::NativeOptions {
         viewport: ViewportBuilder::default().with_title("Prisme").with_inner_size([1280.0, 820.0]).with_min_inner_size([1020.0, 660.0]).with_icon(logo()),

@@ -550,6 +550,7 @@ fn main() -> windows::core::Result<()> {
         }
         return Ok(());
     };
+    prisme::report::watch("prisme");
     let ipc = Arc::new(Ipc::open()?);
     let first = !Config::path().exists();
     lang::set(Lang::Auto);

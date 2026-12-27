@@ -76,9 +76,16 @@ Type: filesandordirs; Name: "{localappdata}\Prisme\openrgb"
 
 [Run]
 Filename: "{app}\prisme.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\prisme.exe"; Parameters: "--tray"; Flags: nowait; Check: WizardSilent
+Filename: "{app}\prisme.exe"; Parameters: "--tray"; Flags: nowait; Check: WizardSilent and not Reopen
+; mise à jour demandée depuis la fenêtre de Prisme : la rouvrir
+Filename: "{app}\prisme.exe"; Flags: nowait; Check: WizardSilent and Reopen
 
 [Code]
+function Reopen(): Boolean;
+begin
+  Result := ExpandConstant('{param:ouvrir|0}') = '1';
+end;
+
 { Ferme l'interface et le moteur proprement : la configuration est enregistrée et les LED rendues. }
 procedure StopPrisme();
 var

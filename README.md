@@ -31,7 +31,7 @@ Tu n'as pas à me croire : Prisme affiche son propre coût en direct, en bas à 
 
 ## Ce que ça fait
 
-- **29 effets** à empiler en calques, avec 8 modes de mélange : vagues, feu, aurore, pluie, spectre audio, ambiance écran, ondes de frappe...
+- **34 effets** à empiler en calques, avec 8 modes de mélange : vagues, feu, aurore, pluie, spectre audio, ambiance écran, ondes de frappe...
 - **Tout est réglable** : palettes, vitesse, échelle, angle, centre, zones éclairées.
 - **Touche par touche** : peins chaque touche ou LED, ou donne à un appareil un effet rien que pour lui.
 - **Réactif** au son, à l'écran, aux touches, au processeur, à la carte graphique et à sa température.
@@ -101,7 +101,8 @@ La dernière ligne donne la couleur, calculée pour chaque LED :
 
 ## Vie privée et sécurité
 
-- Un seul accès à Internet, et seulement si tu cliques sur « Installer OpenRGB » : le téléchargement vient de GitHub. Ensuite, Prisme ne parle à OpenRGB que sur ton propre PC.
+- Internet ne sert que si tu le demandes, et seulement vers GitHub : « Installer OpenRGB » et « Chercher une mise à jour ». La recherche à chaque ouverture de la fenêtre est désactivée au départ. Ensuite, Prisme ne parle à OpenRGB que sur ton propre PC.
+- « Signaler un problème » prépare un texte que tu lis et copies toi-même : rien n'est envoyé.
 - Le son, l'écran et le clavier ne sont lus que si le profil actif s'en sert.
 - Les effets de frappe utilisent la position des touches, gardée 4 secondes en mémoire et jamais enregistrée.
 - Les pilotes de LED n'écrivent rien dans la mémoire permanente de tes appareils. Un écran TRYX range tes médias dans la sienne, car il fonctionne ainsi : Prisme n'y efface rien et ne touche jamais au micrologiciel.

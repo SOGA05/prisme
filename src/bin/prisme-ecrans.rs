@@ -17,6 +17,7 @@ use windows::Win32::System::Threading::WaitForSingleObject;
 fn main() {
     let Some(_one) = ipc::single_instance(ipc::SCREENS_MUTEX) else { return };
     let (Ok(ipc), Ok(board)) = (Ipc::open(), Board::named(&ipc::space())) else { return };
+    prisme::report::watch("prisme-ecrans");
     let hub = Arc::new(Hub::default());
     let mut jobs: BTreeMap<String, (Arc<Job>, std::thread::JoinHandle<()>)> = BTreeMap::new();
     let (mut cfg, mut seq, mut leds) = (Config::default(), 0, vec![]);

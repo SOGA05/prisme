@@ -13,9 +13,9 @@ use std::time::Duration;
 pub const FAMILIES: &[(&str, &[Effect])] = &[
     ("Couleurs", &[Effect::Solid, Effect::Gradient, Effect::Breathing, Effect::Paint]),
     ("Mouvement", &[
-        Effect::Wave, Effect::Aurora, Effect::Plasma, Effect::Fire, Effect::Spiral, Effect::Radial,
-        Effect::Comet, Effect::Meteor, Effect::Tide, Effect::Flow, Effect::Water, Effect::Stack, Effect::Spring,
-        Effect::Rain, Effect::Storm, Effect::Twinkle, Effect::Strobe,
+        Effect::Wave, Effect::Cycle, Effect::Aurora, Effect::Plasma, Effect::Fire, Effect::Spiral, Effect::Radial,
+        Effect::Comet, Effect::Meteor, Effect::Tide, Effect::Flow, Effect::Water, Effect::Stack, Effect::Cram, Effect::Spring,
+        Effect::Scan, Effect::Neon, Effect::Random, Effect::Rain, Effect::Storm, Effect::Twinkle, Effect::Strobe,
     ]),
     ("Réagit à tes touches", &[Effect::KeyFade, Effect::Ripple, Effect::Heatmap]),
     ("Réagit au son, à l'écran et au PC", &[Effect::Spectrum, Effect::Pulse, Effect::Ambient, Effect::Gauge]),
@@ -638,6 +638,11 @@ impl App {
             group(ui, "Profil par application", |ui| self.rules(ui));
             group(ui, "À propos", |ui| {
                 hint(ui, &tf("Prisme {}, logiciel libre (GPL-3.0)", &[env!("CARGO_PKG_VERSION")]));
+                self.about_updates(ui);
+                ui.separator();
+                if ui.button(tr("Signaler un problème")).clicked() {
+                    self.make_report();
+                }
                 if ui.button(tr("Ouvrir le dossier de configuration")).clicked() {
                     self.browse(&Config::dir().to_string_lossy());
                 }
