@@ -2,7 +2,7 @@
 //! Rien n'est envoyé : l'utilisateur le lit, le copie et le colle où il veut.
 use crate::devices::Detected;
 use crate::ipc::Status;
-use crate::model::{Config, AL80};
+use crate::model::{Config, AIO, AL80};
 use crate::screens::{Found, States};
 use crate::server::Phase;
 use std::path::PathBuf;
@@ -51,6 +51,7 @@ pub struct Facts<'a> {
     /// Autres logiciels RGB ouverts.
     pub others: Vec<&'static str>,
     pub usb: Vec<(u16, u16)>,
+    pub ram: &'a [crate::ram::Stick],
 }
 
 pub fn text(f: &Facts) -> String {
@@ -66,7 +67,7 @@ pub fn text(f: &Facts) -> String {
         None => "Moteur : arrêté".into(),
     });
     let yes = |b: bool| if b { "oui" } else { "non" };
-    for (name, here, zone, up) in [("Wooting 80HE", f.found.kb, "kb", s.kb), ("Gigabyte ITE 5702", f.found.mobo, "dled1", s.mobo), ("YUNZII AL80", f.found.al80, AL80, s.al80)] {
+    for (name, here, zone, up) in [("Wooting 80HE", f.found.kb, "kb", s.kb), ("Gigabyte ITE 5702", f.found.mobo, "dled1", s.mobo), ("YUNZII AL80", f.found.al80, AL80, s.al80), ("AORUS WATERFORCE", f.found.aio, AIO, s.aio)] {
         let on = f.cfg.zones.get(zone).is_some_and(|z| z.enabled);
         if here || on {
             v.push(format!("{name} : branché {}, activé {}, connecté {up}", yes(here), yes(on)));
@@ -84,6 +85,7 @@ pub fn text(f: &Facts) -> String {
         v.push(format!("Écran {} : activé {}{state}", x.name, yes(on)));
     }
     v.push(format!("Autres logiciels RGB ouverts : {}", if f.others.is_empty() { "aucun".into() } else { f.others.join(", ") }));
+    v.push(format!("Mémoire : {}", f.ram.iter().map(|s| format!("{} {} DDR{}", s.maker, s.part, s.ddr)).collect::<Vec<_>>().join(", ")));
     v.push(format!("USB : {}", f.usb.iter().map(|(a, b)| format!("{a:04x}:{b:04x}")).collect::<Vec<_>>().join(" ")));
     if let Ok(t) = std::fs::read_to_string(crash_file()) {
         v.push(format!("Dernière panne : {}", t.trim()));
@@ -101,7 +103,7 @@ mod tests {
         cfg.profiles[0].name = "Profil secret".into();
         cfg.active = "Profil secret".into();
         cfg.rules.push(crate::model::Rule { exe: "jeu-secret.exe".into(), profile: "x".into() });
-        let t = text(&Facts { cfg: &cfg, status: None, found: Detected { al80: true, ..Default::default() }, screens: &[], states: &States::new(), others: vec!["MSI Center"], usb: vec![(0x28e9, 0x30af)] });
+        let t = text(&Facts { cfg: &cfg, status: None, found: Detected { al80: true, ..Default::default() }, screens: &[], states: &States::new(), others: vec!["MSI Center"], usb: vec![(0x28e9, 0x30af)], ram: &[] });
         for want in [env!("CARGO_PKG_VERSION"), "Moteur : arrêté", "YUNZII AL80 : branché oui, activé non", "MSI Center", "28e9:30af", "OpenRGB : activé oui"] {
             assert!(t.contains(want), "{want}\n{t}");
         }

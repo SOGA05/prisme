@@ -426,6 +426,7 @@ impl ZoneCfg {
     }
     pub fn name(&self, id: &str) -> String {
         match &self.ext {
+            Some(e) if e.device == AORUS_RAM => tr("RAM AORUS").into(),
             Some(e) if e.zone.is_empty() || e.zone == e.device => e.device.clone(),
             Some(e) => format!("{}, {}", e.device, e.zone),
             None => ZONES.iter().find(|z| z.0 == id).map_or(id, |z| tr(z.1)).to_string(),
@@ -442,9 +443,13 @@ impl Default for ZoneCfg {
 }
 
 pub const AL80: &str = "al80";
+/// Watercooling AORUS WATERFORCE.
+pub const AIO: &str = "aio";
+/// Nom que donne OpenRGB à la mémoire AORUS.
+pub const AORUS_RAM: &str = "RGB Fusion 2 DRAM";
 /// Zone pilotée par le contrôleur de la carte mère Gigabyte.
 pub fn on_board(id: &str) -> bool {
-    ZONES.iter().any(|z| z.0 == id) && !matches!(id, "kb" | AL80)
+    ZONES.iter().any(|z| z.0 == id) && !matches!(id, "kb" | AL80 | AIO)
 }
 /// (id, nom, adressable)
 pub const ZONES: &[(&str, &str, bool)] = &[
@@ -455,6 +460,7 @@ pub const ZONES: &[(&str, &str, bool)] = &[
     ("ledc1", "Connecteur LED_C1", false),
     ("ledc2", "Connecteur LED_C2", false),
     ("cpu", "Ventirad LED_CPU", false),
+    (AIO, "Watercooling AORUS", false),
 ];
 pub const MAX_STRIP: u32 = 256;
 pub const MAX_EXT_LEDS: u32 = 1024;
@@ -467,10 +473,11 @@ fn default_zone(id: &str) -> ZoneCfg {
         "dled2" => (0.02, 0.15, 0.45, 0.04, 30),
         "ledc1" => (0.55, 0.05, 0.08, 0.08, 1),
         "ledc2" => (0.67, 0.05, 0.08, 0.08, 1),
+        AIO => (0.82, 0.24, 0.12, 0.12, 1),
         _ => (0.82, 0.05, 0.12, 0.12, 1),
     };
     // ajouté après coup : ne doit pas apparaître chez ceux qui ne l'ont pas
-    ZoneCfg { x, y, w, h, leds, enabled: id != AL80, ..Default::default() }
+    ZoneCfg { x, y, w, h, leds, enabled: !matches!(id, AL80 | AIO), ..Default::default() }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

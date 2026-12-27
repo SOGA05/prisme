@@ -31,6 +31,8 @@ Une source (son, écran, capteurs, clavier) n'est lue que si le profil actif en 
 | `src/expr.rs` | Langage des scripts |
 | `src/devices.rs` | Pilotes directs et fils d'envoi |
 | `src/al80.rs` | Clavier YUNZII AL80 |
+| `src/waterforce.rs` | Watercoolings AORUS WATERFORCE |
+| `src/ram.rs` | Reconnaît les barrettes de mémoire |
 | `src/openrgb.rs` | Pont vers OpenRGB |
 | `src/server.rs` | Installe, lance et arrête OpenRGB |
 | `src/rivals.rs` | Repère et ferme les autres logiciels RGB |

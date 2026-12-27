@@ -188,7 +188,7 @@ fn skip_known(dir: &Path, d: Detected) {
         if !v[part][inner].is_object() {
             v[part][inner] = json!({});
         }
-        for (name, ours) in [("Wooting 80HE", d.kb), ("Gigabyte RGB Fusion 2 USB", d.mobo)] {
+        for (name, ours) in [("Wooting 80HE", d.kb), ("Gigabyte RGB Fusion 2 USB", d.mobo), ("Gigabyte Aorus Waterforce X II 360", d.aio)] {
             v[part][inner][name] = json!(!ours);
         }
     }

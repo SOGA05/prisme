@@ -58,6 +58,8 @@ Download the installer (`Prisme-...-installateur.exe`) from [Releases](../../rel
 | Wooting 80HE | Direct, key by key | Yes |
 | YUNZII AL80, over USB | Direct. One color for the whole keyboard; key by key with the community Vial firmware | No, only with a simulated keyboard |
 | Gigabyte motherboards with the ITE 5702 controller | Direct: D_LED1, D_LED2, LED_C1, LED_C2, LED_CPU | Yes, B550M AORUS ELITE |
+| AORUS WATERFORCE X and X II liquid coolers, over USB | Direct. One color for all the fans; the pump screen does not change. Keep GIGABYTE Control Center open: it sends the temperature that drives the pump and fans, so Prisme never closes it when a WATERFORCE is connected | No, only with a simulated device |
+| AORUS DDR4 memory | Through OpenRGB, with PawnIO and administrator rights. OpenRGB does not know the DDR5 version yet | No |
 | Everything [OpenRGB](https://openrgb.org) handles: other motherboards (MSI, ASUS, ASRock...), graphics cards, memory, fans, mice, other keyboards | Through OpenRGB, which Prisme installs and runs itself | Only with OpenRGB 1.1 and its simulated devices |
 
 ### Screens
@@ -114,5 +116,7 @@ Bugs, ideas, profiles and new devices are all welcome, in English too. The guide
 ## License and thanks
 
 [GPL-3.0 or later](LICENSE). The libraries used are listed in [LICENCES-TIERCES.txt](LICENCES-TIERCES.txt).
+
+The WATERFORCE protocol also comes from [aorus-waterforce-linux](https://github.com/aynmen/aorus-waterforce-linux) and [waterforce-openrgb](https://github.com/Rootsap/waterforce-openrgb) (MIT).
 
 Thanks to [OpenRGB](https://openrgb.org) (GPL-2.0 or later) and the [Wooting SDK](https://github.com/WootingKb/wooting-rgb-sdk) (MPL-2.0), whose code helped understand the protocols. The screen drivers come from [Cryo](https://github.com/finshgame3d-ship-it/cryo) (GPL-3.0 or later), and the TRYX screen field numbers from [Tryx-Linux-GUI](https://github.com/DXVSI/Tryx-Linux-GUI) (MIT). The AL80 commands and LED map come from [al80-lcd](https://github.com/snackdriven/al80-lcd) (MIT), [QMK](https://github.com/qmk/qmk_firmware) and [vial-qmk](https://github.com/vial-kb/vial-qmk) (GPL-2.0 or later). The list of RGB apps to watch owes a lot to [Hypercolor](https://github.com/hyperb1iss/hypercolor) (Apache-2.0) and [Tune Center](https://github.com/Atimaniac/tune-center) (GPL-3.0). Prisme is not affiliated with them, with Gigabyte, or with the screen makers.

@@ -44,6 +44,8 @@ pub struct Status {
     pub server: u32,
     /// YUNZII AL80 : 0 absent, 1 touche par touche, 2 une seule couleur pour tout le clavier.
     pub al80: u32,
+    /// Watercooling AORUS connecté.
+    pub aio: u32,
 }
 
 pub struct Ipc {

@@ -3,8 +3,8 @@
 use crate::hid::{enumerate, Hid};
 use crate::al80;
 use crate::layout::{Led, KB_COLS};
-use crate::model::{Kind, Rgb, AL80};
-use crate::openrgb;
+use crate::model::{Kind, Rgb, AIO, AL80};
+use crate::{openrgb, waterforce};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -64,21 +64,23 @@ pub struct Detected {
     pub kb: bool,
     pub mobo: bool,
     pub al80: bool,
+    pub aio: bool,
 }
 impl Detected {
-    pub const ALL: Detected = Detected { kb: true, mobo: true, al80: true };
+    pub const ALL: Detected = Detected { kb: true, mobo: true, al80: true, aio: true };
     /// L'appareil de cette zone est-il là ?
     pub fn has(&self, zone: &str) -> bool {
         match zone {
             "kb" => self.kb,
             AL80 => self.al80,
+            AIO => self.aio,
             _ => self.mobo,
         }
     }
 }
 pub fn detected() -> Detected {
-    let all = enumerate(|v, p| (v == 0x31e3 && matches!(p >> 4, 0x140 | 0x141)) || (v, p) == (0x048d, 0x5702) || (v, p) == al80::USB);
-    Detected { kb: all.iter().any(|i| i.vid == 0x31e3), mobo: all.iter().any(|i| i.vid == 0x048d), al80: all.iter().any(al80::is_control) }
+    let all = enumerate(|v, p| (v == 0x31e3 && matches!(p >> 4, 0x140 | 0x141)) || (v, p) == (0x048d, 0x5702) || (v, p) == al80::USB || waterforce::USB.contains(&(v, p)));
+    Detected { kb: all.iter().any(|i| i.vid == 0x31e3), mobo: all.iter().any(|i| i.vid == 0x048d), al80: all.iter().any(al80::is_control), aio: all.iter().any(waterforce::is_control) }
 }
 
 // ---------------------------------------------------------------- Gigabyte
@@ -314,6 +316,7 @@ impl<D: Driver> Drop for Worker<D> {
 pub struct Split {
     pub kb: Option<Vec<Rgb>>,
     pub al80: Option<Vec<Rgb>>,
+    pub aio: Option<Rgb>,
     pub mobo: Option<MoboFrame>,
     pub ext: openrgb::Frame,
 }
@@ -324,6 +327,10 @@ pub fn split(leds: &[Led], c: &[Rgb]) -> Split {
     for (l, c) in leds.iter().zip(c) {
         if &*l.zid == AL80 {
             s.al80.get_or_insert_with(|| vec![[0; 3]; al80::LEDS])[l.hw as usize] = *c;
+            continue;
+        }
+        if &*l.zid == AIO {
+            s.aio = Some(*c);
             continue;
         }
         if l.kind == Kind::Keyboard {

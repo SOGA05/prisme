@@ -1,6 +1,7 @@
 //! Moteur Prisme : processus discret de la zone de notification, sans interface.
 #![windows_subsystem = "windows"]
 use prisme::al80::{self, Al80};
+use prisme::waterforce::Waterforce;
 use prisme::devices::{detected, split, Detected, Mobo, Split, Wooting, Worker};
 use prisme::inputs::{self, AudioData, Sensors, Source};
 use prisme::ipc::{self, Ipc, Status};
@@ -77,6 +78,8 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
     let mut mobo = Worker::<Mobo>::start("carte-mere");
     // ce fil n'existe que si l'AL80 est allumé
     let mut al: Option<Worker<Al80>> = None;
+    // pareil pour le watercooling
+    let mut aio: Option<Worker<Waterforce>> = None;
     // ce fil n'existe que si l'utilisateur active OpenRGB
     let mut orgb: Option<Worker<OpenRgb>> = None;
     let mut server = Server::default();
@@ -158,6 +161,9 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
         if resumed {
             kb.reopen();
             mobo.reopen();
+            if let Some(a) = &mut aio {
+                a.reopen();
+            }
             if let Some(o) = &mut orgb {
                 o.reopen();
             }
@@ -281,10 +287,14 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
         if al80::single() && al.as_ref().is_some_and(|a| a.connected()) {
             al80::flatten(&r.leds, &mut out);
         }
-        let Split { kb: k, al80: y, mobo: m, ext } = split(&r.leds, &out);
+        let Split { kb: k, al80: y, aio: w, mobo: m, ext } = split(&r.leds, &out);
         match y {
             Some(y) => al.get_or_insert_with(|| Worker::start("al80")).frame(Some(y)),
             None => al = None,
+        }
+        match w {
+            Some(w) => aio.get_or_insert_with(|| Worker::start("watercooling")).frame(Some(w)),
+            None => aio = None,
         }
         kb.frame(k);
         mobo.frame(m);
@@ -315,6 +325,7 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
                     signals: [g(Signal::Volume), g(Signal::Bass), g(Signal::Mid), g(Signal::Treble), g(Signal::Cpu), g(Signal::Ram), g(Signal::Gpu), g(Signal::GpuTemp)],
                     server: server.phase() as u32,
                     al80: if !al.as_ref().is_some_and(|a| a.connected()) { 0 } else if al80::single() { 2 } else { 1 },
+                    aio: aio.as_ref().is_some_and(|a| a.connected()) as u32,
                     tick: 0,
                 },
                 &out,
@@ -562,6 +573,7 @@ fn main() -> windows::core::Result<()> {
             z.enabled = d.has(id);
         }
         cfg.settle(AL80);
+        cfg.settle(AIO);
         cfg.openrgb = d == Detected::default();
     }
     unsafe {

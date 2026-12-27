@@ -172,6 +172,7 @@ impl App {
             cfg: &self.cfg, status: self.status, found: self.found, screens: &screens, states: &states,
             others: if live { rivals::running(&self.cfg).iter().map(|r| r.name).collect() } else { vec![] },
             usb: if live { prisme::screens::detect::usb().into_iter().collect() } else { vec![] },
+            ram: &self.ram,
         }));
     }
     pub fn report_window(&mut self, ctx: &Context) {
@@ -351,6 +352,14 @@ impl App {
         let say = |ui: &mut Ui, t: &str, c: Color32| {
             ui.label(RichText::new(tr(t)).color(c).size(13.0));
         };
+        let lit = self.cfg.zones.values().any(|z| z.ext.as_ref().is_some_and(|e| e.device == prisme::model::AORUS_RAM));
+        if let Some(s) = self.ram.iter().find(|s| s.aorus()).filter(|_| !lit) {
+            say(ui, match (s.ddr, self.cfg.openrgb) {
+                (5, _) => "RAM AORUS DDR5 repérée. OpenRGB ne connaît pour l'instant que la DDR4 : Prisme ne peut pas encore l'éclairer.",
+                (_, false) => "RAM AORUS repérée. Elle passe par OpenRGB : active-le ici.",
+                _ => "RAM AORUS repérée. Il lui faut PawnIO et OpenRGB ouvert en administrateur : la marche à suivre est dans « Un appareil manque ? ».",
+            }, TEXT);
+        }
         if let Some((_, p)) = &self.install.job {
             say(ui, "Téléchargement d'OpenRGB...", DIM);
             bar(ui, "téléchargement", p);

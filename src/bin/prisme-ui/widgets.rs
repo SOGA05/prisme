@@ -138,6 +138,9 @@ pub fn pace(ui: &mut Ui, v: &mut f32, lo: f32) {
         }
     });
 }
+pub fn say_warn(ui: &mut Ui, t: &str) {
+    ui.label(RichText::new(tr(t)).color(WARN).size(13.0));
+}
 pub fn pct(ui: &mut Ui, label: &str, v: &mut f32) -> bool {
     slide(ui, label, v, 0.0..=100.0, 100.0, " %")
 }

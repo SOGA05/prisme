@@ -4,6 +4,7 @@
 //! Noms de programmes et de services : catalogue de Hypercolor (Apache-2.0, github.com/hyperb1iss/hypercolor)
 //! et liste de Tune Center (GPL-3.0, github.com/Atimaniac/tune-center).
 use crate::model::{on_board, Config};
+use crate::waterforce;
 use std::time::{Duration, Instant};
 use windows::core::{BOOL, HSTRING, PWSTR};
 use windows::Win32::Foundation::*;
@@ -118,10 +119,14 @@ fn matches(r: &Rival, name: &str, path: impl FnOnce() -> String) -> bool {
 fn pids(r: &Rival, all: &[(u32, String)]) -> Vec<u32> {
     all.iter().filter(|(pid, n)| matches(r, n, || path(*pid))).map(|p| p.0).collect()
 }
+/// La pompe d'un WATERFORCE suit la température envoyée par le logiciel Gigabyte : sans lui, elle garderait la dernière reçue.
+fn vital(r: &Rival, cooler: impl FnOnce() -> bool) -> bool {
+    r.id == "gigabyte" && cooler()
+}
 /// Logiciels ouverts qui gênent cette configuration.
 pub fn running(c: &Config) -> Vec<&'static Rival> {
     let all = processes();
-    RIVALS.iter().filter(|r| r.matters(c) && !pids(r, &all).is_empty()).collect()
+    RIVALS.iter().filter(|r| r.matters(c) && !pids(r, &all).is_empty() && !vital(r, waterforce::present)).collect()
 }
 
 unsafe extern "system" fn ask_close(h: HWND, l: LPARAM) -> BOOL {
@@ -137,7 +142,7 @@ unsafe extern "system" fn ask_close(h: HWND, l: LPARAM) -> BOOL {
 /// Demande poliment, puis arrête ce qui reste (beaucoup se cachent près de l'horloge au lieu de se fermer).
 fn close_programs(list: &[&Rival]) {
     let all = processes();
-    let ids: Vec<u32> = list.iter().flat_map(|r| pids(r, &all)).collect();
+    let ids: Vec<u32> = list.iter().filter(|r| !vital(r, waterforce::present)).flat_map(|r| pids(r, &all)).collect();
     if ids.is_empty() {
         return;
     }
@@ -238,6 +243,11 @@ mod tests {
         assert!(!matches(g, "gcc.exe", String::new), "dossier inconnu : ne pas y toucher");
         assert!(matches(g, "gcc.exe", || "c:\\program files\\gigabyte\\control center\\gcc.exe".into()));
         assert!(!matches(g, "notepad.exe", String::new));
+    }
+    #[test]
+    fn ne_jamais_priver_la_pompe_de_temperature() {
+        assert!(vital(by_id("gigabyte").unwrap(), || true) && !vital(by_id("gigabyte").unwrap(), || false));
+        assert!(!vital(by_id("msi").unwrap(), || true));
     }
     #[test]
     fn seulement_ce_qui_gene() {

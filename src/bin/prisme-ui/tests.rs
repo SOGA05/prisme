@@ -33,7 +33,7 @@ fn build_kept(size: Vec2, any_text: bool, kept: shots::Textures, edit: impl FnOn
             // jouer le rôle du moteur : une image arc-en-ciel et un état « tout est branché »
             let t = ui.input(|i| i.time) as f32;
             let frame: Vec<Rgb> = app.leds.iter().map(|l| expr::hsv(l.x + t * 0.2, 0.9, 1.0).map(|v| (v * 255.0) as u8)).collect();
-            app.ipc.put_status(Status { kb: 1, mobo: 1, al80: 2, fps: 30.0, cpu: 0.0003, mem: 2_400_000, ..Default::default() }, &frame);
+            app.ipc.put_status(Status { kb: 1, mobo: 1, al80: 2, aio: 1, fps: 30.0, cpu: 0.0003, mem: 2_400_000, ..Default::default() }, &frame);
             app.draw(ui);
         },
         app,
@@ -397,6 +397,28 @@ fn vitesse_douce_dans_les_deux_sens() {
     assert!(go(0.0) < -2.8);
 }
 
+fn stick(ddr: u8) -> Vec<prisme::ram::Stick> {
+    vec![prisme::ram::Stick { maker: "GIGABYTE".into(), part: "GP-AR36C18S8K2HU416R".into(), ddr }]
+}
+#[test]
+fn watercooling_et_ram_aorus() {
+    let mut h = open_with(vec2(1280.0, 2400.0), |_| {});
+    assert!(!h.state().cfg.zones[AIO].enabled, "rien n'apparaît chez ceux qui ne l'ont pas");
+    h.state_mut().ram = stick(4);
+    click(&mut h, "Appareils");
+    h.get_by_label_contains("active-le ici");
+    click(&mut h, "Watercooling AORUS");
+    assert!(h.state().cfg.zones[AIO].enabled);
+    h.get_by_label_contains("Garde GIGABYTE Control Center ouvert");
+    check(&h);
+    h.state_mut().cfg.openrgb = true;
+    h.run_steps(6);
+    h.get_by_label_contains("Il lui faut PawnIO");
+    h.state_mut().ram = stick(5);
+    h.run_steps(6);
+    h.get_by_label_contains("ne connaît pour l'instant que la DDR4");
+}
+
 #[test]
 fn signaler_un_probleme() {
     let mut h = open();
@@ -607,6 +629,12 @@ fn captures() {
         for (n, t) in [("effet", Tab::Layer), ("appareils", Tab::Devices), ("reglages", Tab::Settings)] {
             s.spawn(move || shot(n, "", std, false, &|a| a.tab = t));
         }
+        s.spawn(|| shot("aorus", "", vec2(1280.0, 1300.0), false, &|a| {
+            a.tab = Tab::Devices;
+            a.ram = stick(4);
+            a.cfg.zones.iter_mut().for_each(|(k, z)| z.enabled = matches!(k.as_str(), "kb" | AIO));
+            a.leds = layout::build(&a.cfg);
+        }));
         s.spawn(|| shot("signalement", "", std, false, &|a| {
             a.tab = Tab::Settings;
             a.make_report();
@@ -838,6 +866,14 @@ fn tout_est_traduit() {
         all.extend(view(&|a| a.add_profile("X2", vec![])));
         all.extend(view(&|a| a.tab = Tab::Devices));
         all.extend(view(&|a| a.tab = Tab::Settings));
+        for (ddr, on) in [(4, false), (4, true), (5, true)] {
+            all.extend(view(&|a| {
+                a.tab = Tab::Devices;
+                a.ram = stick(ddr);
+                a.cfg.openrgb = on;
+                a.cfg.zones.get_mut(AIO).unwrap().enabled = true;
+            }));
+        }
         all.extend(view(&|a| {
             a.tab = Tab::Settings;
             a.updates.found = Some(prisme::update::Release { version: "9.9.9".into(), ..Default::default() });

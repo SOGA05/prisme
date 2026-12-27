@@ -172,6 +172,7 @@ impl App {
         for (n, ok, used) in [
             ("Wooting 80HE", s.kb, used(&|k| k == "kb")),
             ("YUNZII AL80", s.al80, used(&|k| k == AL80)),
+            ("Watercooling AORUS", s.aio, used(&|k| k == AIO)),
             ("Carte mère", s.mobo, used(&on_board)),
             ("OpenRGB", s.orgb, self.cfg.openrgb),
         ] {
@@ -517,7 +518,7 @@ impl App {
             let (gone, open) = card(ui, |ui| {
                 let was = self.cfg.zones[id].enabled;
                 let gone = self.zone(ui, id, online);
-                if id == AL80 && !was && self.cfg.zones[id].enabled {
+                if matches!(id.as_str(), AL80 | AIO) && !was && self.cfg.zones[id].enabled {
                     self.cfg.settle(id);
                 }
                 let open = self.cfg.zones[id].enabled && self.cfg.zones[id].leds > 0 && ui.button(tr("Personnaliser")).clicked();
@@ -579,6 +580,10 @@ impl App {
             }
             if id == AL80 && self.status.is_some_and(|s| s.al80 == 2) {
                 hint(ui, "Avec son logiciel interne d'origine, ce clavier n'accepte qu'une couleur pour toutes les touches : elle suit le centre de l'effet.");
+            }
+            if id == AIO {
+                hint(ui, "À l'essai : personne ne l'a encore essayé avec Prisme. Une seule couleur pour tous les ventilateurs ; l'écran de la pompe ne change pas.");
+                say_warn(ui, "Garde GIGABYTE Control Center ouvert : il envoie la température qui règle la pompe et les ventilateurs. Mets-y l'éclairage du watercooling en couleur fixe. Prisme ne le fermera pas.");
             }
             pct(ui, "Luminosité", &mut z.brightness);
             fold(ui, "Régler", |ui| {

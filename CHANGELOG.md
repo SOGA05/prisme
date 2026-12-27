@@ -1,5 +1,12 @@
 # Historique
 
+## 0.8.0
+
+- **Watercoolings AORUS WATERFORCE X et X II** : une couleur pour les anneaux des ventilateurs, en direct par USB. À l'essai, sans vrai matériel pour l'instant.
+- Prisme ne ferme jamais GIGABYTE Control Center quand un WATERFORCE est branché : ce logiciel envoie la température qui règle la pompe et les ventilateurs.
+- **RAM AORUS** : Prisme la repère et explique comment l'allumer par OpenRGB (DDR4 seulement).
+- Le résumé de « Signaler un problème » cite aussi la mémoire.
+
 ## 0.7.1
 
 - **Vitesse plus facile à régler** : le curseur est progressif. Une vitesse négative ne s'emballe plus au moindre geste.
