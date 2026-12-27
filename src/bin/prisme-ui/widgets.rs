@@ -119,6 +119,25 @@ pub fn slide(ui: &mut Ui, label: &str, v: &mut f32, r: std::ops::RangeInclusive<
     }
     hit
 }
+/// Vitesse d'un effet. Le rail est progressif : précis autour de zéro, rapide seulement aux bouts.
+pub fn pace(ui: &mut Ui, v: &mut f32, lo: f32) {
+    const MAX: f32 = 3.0;
+    let at = |v: f32| (v.abs() / MAX).sqrt().copysign(v);
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        row(ui, "Vitesse", |ui| {
+            ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+            ui.spacing_mut().button_padding = vec2(4.0, 3.0);
+            ui.spacing_mut().interact_size.x = 24.0;
+            named(&ui.add(DragValue::new(v).speed(0.005).range(lo..=MAX).max_decimals(2)), accesskit::Role::SpinButton, "Vitesse");
+        });
+        let mut t = at(*v);
+        let w = ui.available_width();
+        if rail(ui, "Vitesse", &mut t, at(lo)..=1.0, false, w) {
+            *v = ((t * t.abs() * MAX * 100.0).round() / 100.0).max(lo);
+        }
+    });
+}
 pub fn pct(ui: &mut Ui, label: &str, v: &mut f32) -> bool {
     slide(ui, label, v, 0.0..=100.0, 100.0, " %")
 }

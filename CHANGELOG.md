@@ -1,5 +1,10 @@
 # Historique
 
+## 0.7.1
+
+- **Vitesse plus facile à régler** : le curseur est progressif. Une vitesse négative ne s'emballe plus au moindre geste.
+- Les vitesses très lentes sont mieux respectées.
+
 ## 0.7.0
 
 - **Signaler un problème** : un bouton dans Réglages et dans « Un appareil manque ? » prépare un résumé à copier (version, matériel, état), sans ton nom ni tes profils. Rien n'est envoyé.

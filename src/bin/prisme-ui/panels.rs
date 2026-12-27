@@ -425,7 +425,7 @@ impl App {
             let ps = e.params();
             let script = e == Effect::Script;
             if speed {
-                slide(ui, "Vitesse", &mut l.speed, if e == Effect::Ripple { 0.02..=3.0 } else { -3.0..=3.0 }, 1.0, "");
+                pace(ui, &mut l.speed, if e == Effect::Ripple { 0.02 } else { -3.0 });
             }
             if scale {
                 slider(ui, "Échelle", &mut l.scale, 0.1..=8.0, true, |d| d.max_decimals(2));

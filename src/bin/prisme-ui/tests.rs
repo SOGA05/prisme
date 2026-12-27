@@ -377,6 +377,27 @@ fn activer_et_composer_un_ecran() {
 }
 
 #[test]
+fn vitesse_douce_dans_les_deux_sens() {
+    let mut h = open();
+    let i = h.state().cur();
+    h.state_mut().cfg.profiles[i].layers = vec![Layer::new(Effect::Wave)];
+    h.state_mut().select(0);
+    h.run_steps(6);
+    let speed = |h: &H| h.state().cfg.profiles[i].layers[0].speed;
+    let r = h.get_by_role_and_label(accesskit::Role::Slider, "Vitesse").rect();
+    let mut go = |x: f32| {
+        let p = pos2(r.left() + r.width() * x, r.center().y);
+        drag(&mut h, p + vec2(4.0, 0.0), p);
+        speed(&h)
+    };
+    // à un quart du rail, de chaque côté : la même allure raisonnable, en sens inverse
+    let (a, b) = (go(0.25), go(0.75));
+    assert!((-0.95..-0.6).contains(&a) && (a + b).abs() < 0.08, "{a} {b}");
+    assert!(go(0.45).abs() < 0.06, "tout près du milieu, presque arrêté");
+    assert!(go(0.0) < -2.8);
+}
+
+#[test]
 fn signaler_un_probleme() {
     let mut h = open();
     click(&mut h, "Réglages");

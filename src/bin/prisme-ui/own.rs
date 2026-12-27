@@ -146,7 +146,7 @@ impl App {
                 palette_editor(ui, &mut l.palette, &mut self.stop);
             }
             if !e.is_static() && !e.uses_keys() && !matches!(e, Effect::Spectrum | Effect::Pulse | Effect::Ambient | Effect::Gauge) {
-                slide(ui, "Vitesse", &mut l.speed, -3.0..=3.0, 1.0, "");
+                pace(ui, &mut l.speed, -3.0);
             }
             if e.has_angle() {
                 slide(ui, "Angle", &mut l.angle, -180.0..=180.0, 1.0, "°");

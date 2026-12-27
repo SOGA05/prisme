@@ -94,7 +94,8 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 struct LayerRt {
     lut: Vec<V>,
     cyclic: bool,
-    phase: f32,
+    /// Double précision : une vitesse très lente ne se perd pas dans les arrondis.
+    phase: f64,
     prog: Option<Program>,
     active: Vec<bool>,
     paint: Vec<Option<V>>,
@@ -268,8 +269,8 @@ impl Renderer {
             }
         }
         // période longue mais finie : garde la précision des f32 après des jours de fonctionnement
-        self.rt[k].phase = (self.rt[k].phase + dt * speed).rem_euclid(4096.0);
-        let ph = self.rt[k].phase;
+        self.rt[k].phase = (self.rt[k].phase + (dt * speed) as f64).rem_euclid(4096.0);
+        let ph = self.rt[k].phase as f32;
         let (sin, cos) = l.angle.to_radians().sin_cos();
         let life = lerp(0.15, KEY_LIFE, l.p1 * l.p1);
 
@@ -609,6 +610,26 @@ mod tests {
             bands: [0.7; BANDS], vol: 0.6, cpu: 0.5, ram: 0.4, gpu: 0.3, temp: 0.5,
             screen: vec![[0.2, 0.5, 0.9]; SW * SH],
             hits: vec![Hit { hw: 66, age: 0.05, fresh: true }],
+        }
+    }
+    /// Une vitesse négative inverse le mouvement, elle ne l'accélère pas.
+    #[test]
+    fn meme_allure_dans_les_deux_sens() {
+        let leds = crate::layout::build(&Config::default());
+        let pace = |e: Effect, speed: f32| {
+            let mut r = Renderer::default();
+            r.set(leds.clone(), &Profile { layers: vec![Layer { speed, ..Layer::new(e) }], ..Default::default() }, 0.0);
+            let (mut old, mut sum) = (r.render(1.0 / 30.0, &Inputs::default()).to_vec(), 0.0f64);
+            for _ in 0..1800 {
+                let new = r.render(1.0 / 30.0, &Inputs::default()).to_vec();
+                sum += old.iter().zip(&new).flat_map(|(a, b)| (0..3).map(|k| (a[k] - b[k]).abs() as f64)).sum::<f64>();
+                old = new;
+            }
+            sum / 1800.0 / leds.len() as f64
+        };
+        for e in Effect::ALL {
+            let (a, b) = (pace(*e, 0.3), pace(*e, -0.3));
+            assert!((a - b).abs() <= 0.35 * a.max(b) + 1e-4, "{e:?} : {a} contre {b}");
         }
     }
     #[test]
