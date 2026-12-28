@@ -583,6 +583,9 @@ impl App {
                     ui.label(RichText::new(tr("Indique combien de LED sont branchées sur cette prise. C'est souvent écrit dans la notice du ventilateur ou de la bande.")).color(WARN).size(13.0));
                 }
             }
+            if id == AL80 {
+                hint(ui, "À l'essai : personne ne l'a encore essayé avec Prisme. Ferme d'abord VIA et la page du site YUNZII.");
+            }
             if id == AL80 && self.status.is_some_and(|s| s.al80 == 2) {
                 hint(ui, "Avec son logiciel interne d'origine, ce clavier n'accepte qu'une couleur pour toutes les touches : elle suit le centre de l'effet.");
             }

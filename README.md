@@ -14,7 +14,7 @@ Windows 10 et 11, écrit en Rust, libre et gratuit. Sans compte, sans pub, sans 
 
 </div>
 
-> **Version bêta.** Ça marche sur mon PC, il reste à voir sur le tien. Un souci ? [Ouvre un ticket](../../issues) avec ton matériel et ce qui s'est passé.
+> **Candidate pour la 1.0.** Ça marche sur mon PC, il reste à voir sur le tien. Un souci, ou au contraire tout marche ? [Ouvre un ticket](../../issues) avec ton matériel et ce qui s'est passé.
 
 ## Ce que ça consomme
 

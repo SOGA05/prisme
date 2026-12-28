@@ -14,7 +14,7 @@ Windows 10 and 11, written in Rust, free and open source. No account, no ads, no
 
 </div>
 
-> **Beta version.** It works on my PC, now let's see about yours. Something wrong? [Open an issue](../../issues) with your hardware and what happened.
+> **1.0 candidate.** It works on my PC, now let's see about yours. Something wrong, or everything working? [Open an issue](../../issues) with your hardware and what happened.
 
 ## What it costs
 

@@ -12,6 +12,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 type Item = (&'static str, &'static str, &'static [Effect]);
 /// Ce qui a changé, version par version, la plus récente d'abord. Un test exige une entrée pour la version en cours.
 pub const NEWS: &[(&str, &[Item])] = &[
+    ("0.11.0", &[
+        ("Dernière étape avant la 1.0", "Quelque chose cloche chez toi ? Clique sur « Signaler un problème » dans Réglages : c'est le moment idéal pour le corriger.", &[]),
+    ]),
     ("0.10.0", &[
         ("Un tour de lumière à l'allumage", "Quand le PC démarre, se réveille ou que tu rallumes l'éclairage, une lumière fait le tour de tes LED puis laisse place à ton profil.", &[]),
         ("Ta couleur de départ", "Dans Réglages, choisis la couleur fixe ou le profil qui s'affiche après le tour.", &[]),

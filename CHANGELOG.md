@@ -1,5 +1,11 @@
 # Historique
 
+## 0.11.0, candidate pour la 1.0
+
+- Plus aucune nouveauté d'ici la 1.0 : seulement des corrections.
+- La carte du clavier YUNZII AL80 précise, elle aussi, qu'il est à l'essai.
+- Images du README refaites avec la nouvelle interface.
+
 ## 0.10.0
 
 - **Tour de lumière à l'allumage** : au démarrage de Prisme, au réveil du PC et quand on rallume l'éclairage, une lumière fait le tour de toutes les LED, puis laisse place au profil. Réglages, « À l'allumage du PC » pour le couper ou le revoir.
