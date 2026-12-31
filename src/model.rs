@@ -621,6 +621,7 @@ impl Config {
         self.fps = self.fps.clamp(5, 60);
         clamp(&mut self.brightness, 0.0, 1.0, 1.0);
         self.fade_ms = self.fade_ms.min(5000);
+        self.idle_minutes = self.idle_minutes.min(24 * 60);
         if self.profiles.is_empty() {
             self.profiles = presets();
         }
@@ -727,9 +728,13 @@ impl Config {
         }
         changed
     }
-    /// Prises ARGB dont l'utilisateur a changé le nombre de LED.
-    pub fn resized(&self) -> Vec<(String, u32)> {
-        self.zones.iter().filter(|(_, z)| z.ext.as_ref().is_some_and(|e| e.resizable() && e.size != z.leds)).map(|(k, z)| (k.clone(), z.leds)).collect()
+    /// Nombre de LED de chaque prise ARGB, pour [`crate::openrgb::want`].
+    pub fn sizes(&self) -> Vec<crate::openrgb::Size> {
+        self.zones.iter().filter_map(|(k, z)| z.ext.as_ref().filter(|e| e.resizable()).map(|e| (k.clone(), z.leds, e.size != z.leds))).filter(|s| s.1 > 0 || s.2).collect()
+    }
+    /// Vrai si l'utilisateur a changé un nombre de LED qu'OpenRGB ne connaît pas encore.
+    pub fn resized(&self) -> bool {
+        self.sizes().iter().any(|s| s.2)
     }
     /// Écarte une zone qu'on vient d'allumer si elle en recouvre une autre.
     pub fn settle(&mut self, id: &str) {
@@ -766,27 +771,69 @@ impl Config {
     pub fn path() -> PathBuf {
         Self::dir().join("config.json")
     }
+    fn copy_path() -> PathBuf {
+        Self::path().with_extension("secours.json")
+    }
     pub fn load() -> Config {
         let p = Self::path();
         let Ok(s) = std::fs::read(&p) else { return Config::default() };
-        match serde_json::from_slice::<Config>(&s) {
-            Ok(mut c) => {
-                c.normalize();
-                c
-            }
-            Err(_) => {
-                // ne jamais écraser une configuration illisible
-                let _ = std::fs::copy(&p, p.with_extension("invalide.json"));
-                Config::default()
-            }
+        let mut c = serde_json::from_slice(&s).unwrap_or_else(|_| {
+            // ne jamais écraser une configuration illisible
+            let _ = std::fs::copy(&p, p.with_extension("invalide.json"));
+            rescue(&s).or_else(|| rescue(&std::fs::read(Self::copy_path()).ok()?)).unwrap_or_default()
+        });
+        c.normalize();
+        c
+    }
+    /// Garde une copie de la configuration si elle est saine : le secours de [`Config::load`].
+    pub fn keep_copy() {
+        if std::fs::read(Self::path()).is_ok_and(|s| serde_json::from_slice::<Config>(&s).is_ok()) {
+            let _ = std::fs::copy(Self::path(), Self::copy_path());
         }
     }
     pub fn save(&self) -> std::io::Result<()> {
+        use std::io::Write;
         std::fs::create_dir_all(Self::dir())?;
         let tmp = Self::path().with_extension(format!("{}.tmp", std::process::id()));
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&serde_json::to_vec_pretty(self)?)?;
+        // sur le disque avant de remplacer l'ancienne : une coupure de courant ne laisse pas un fichier vide
+        f.sync_all()?;
+        drop(f);
         std::fs::rename(tmp, Self::path())
     }
+}
+
+/// Lit ce qui est lisible : un effet inconnu ou une valeur abîmée ne fait pas perdre tout le reste.
+/// `None` si ce n'est même pas du JSON.
+fn rescue(s: &[u8]) -> Option<Config> {
+    use serde_json::{from_value, Value};
+    fn ok<T: serde::de::DeserializeOwned>(v: &Value) -> bool {
+        from_value::<T>(v.clone()).is_ok()
+    }
+    let mut all: Value = serde_json::from_slice(s).ok()?;
+    let o = all.as_object_mut()?;
+    for (key, v) in o.iter_mut() {
+        match (key.as_str(), v) {
+            ("profiles", Value::Array(l)) => {
+                for p in l.iter_mut().filter(|p| !ok::<Profile>(p)) {
+                    if let Some(Value::Array(l)) = p.get_mut("layers") {
+                        l.retain(ok::<Layer>);
+                    }
+                    if let Some(Value::Object(l)) = p.get_mut("own") {
+                        l.retain(|_, o| ok::<Own>(o));
+                    }
+                }
+                l.retain(ok::<Profile>);
+            }
+            ("rules", Value::Array(l)) => l.retain(ok::<Rule>),
+            ("zones", Value::Object(l)) => l.retain(|_, z| ok::<ZoneCfg>(z)),
+            ("screens", Value::Object(l)) => l.retain(|_, s| ok::<crate::screens::Screen>(s)),
+            _ => {}
+        }
+    }
+    o.retain(|k, v| ok::<Config>(&Value::Object([(k.clone(), v.clone())].into_iter().collect())));
+    from_value(all).ok()
 }
 
 pub fn presets() -> Vec<Profile> {
@@ -819,4 +866,33 @@ pub fn presets() -> Vec<Profile> {
         p("Blanc fixe", vec![Layer { palette: stops(&[(0.0, 0xffffff)]), ..l(Effect::Solid) }]),
         p("Script", vec![l(Effect::Script)]),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn une_valeur_inconnue_ne_fait_pas_tout_perdre() {
+        let mut c = Config { brightness: 0.4, hotkeys: true, rules: vec![Rule { exe: "jeu.exe".into(), profile: "Aurore".into() }], ..Default::default() };
+        c.profiles[0].own.insert("kb".into(), Own { alone: true, ..Default::default() });
+        c.zones.get_mut("kb").unwrap().x = 0.33;
+        let good = serde_json::to_string(&c).unwrap();
+        assert_eq!(rescue(good.as_bytes()).unwrap(), c, "une configuration saine revient intacte");
+        // un effet d'une version plus récente : seul son calque disparaît
+        let n = c.profiles[0].layers.len();
+        let r = rescue(good.replacen("\"Aurora\"", "\"EffetDuFutur\"", 1).as_bytes()).unwrap();
+        assert_eq!((r.profiles.len(), r.profiles[0].layers.len(), r.brightness, r.zones["kb"].x), (c.profiles.len(), n - 1, 0.4, 0.33));
+        assert_eq!((&r.profiles[0].own, &r.rules, r.hotkeys), (&c.profiles[0].own, &c.rules, true));
+        // un réglage abîmé reprend sa valeur de départ
+        let r = rescue(good.replacen("\"fps\":30", "\"fps\":\"vite\"", 1).as_bytes()).unwrap();
+        assert_eq!((r.fps, &r.profiles), (30, &c.profiles));
+        // coupure de courant : fichier vide, tronqué ou rempli de zéros
+        assert!(rescue(b"").is_none() && rescue(&good.as_bytes()[..good.len() / 2]).is_none() && rescue(&[0; 900]).is_none() && rescue(b"[]").is_none());
+    }
+    #[test]
+    fn duree_d_inactivite_bornee() {
+        let mut c = Config { idle_minutes: u32::MAX, ..Default::default() };
+        c.normalize();
+        assert!(c.idle_minutes.checked_mul(60_000).is_some());
+    }
 }

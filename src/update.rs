@@ -24,11 +24,11 @@ fn number(v: &str) -> Option<[u32; 3]> {
     let n: Vec<u32> = v.trim_start_matches('v').split('.').map(|x| x.parse().ok()).collect::<Option<_>>()?;
     n.try_into().ok()
 }
-/// La version la plus récente de la liste, si elle dépasse `current` et peut être vérifiée.
+/// La version stable la plus récente de la liste, si elle dépasse `current` et peut être vérifiée.
 fn newest(json: &[u8], current: &str) -> Option<Option<Release>> {
     let list: Vec<serde_json::Value> = serde_json::from_slice(json).ok()?;
     let now = number(current)?;
-    let all = list.iter().filter(|r| r["draft"] != true).filter_map(|r| {
+    let all = list.iter().filter(|r| r["draft"] == false && r["prerelease"] == false).filter_map(|r| {
         let n = number(r["tag_name"].as_str()?).filter(|n| *n > now)?;
         let version = format!("{}.{}.{}", n[0], n[1], n[2]);
         let name = format!("Prisme-{version}-installateur.exe");
@@ -88,7 +88,7 @@ mod tests {
     use super::*;
     fn release(v: &str) -> String {
         let name = format!("Prisme-{v}-installateur.exe");
-        format!(r#"{{"tag_name":"v{v}","draft":false,"prerelease":true,"assets":[{{"name":"{name}","size":5000000,"digest":"sha256:{}","browser_download_url":"{FILES}v{v}/{name}"}}]}}"#, "AB".repeat(32))
+        format!(r#"{{"tag_name":"v{v}","draft":false,"prerelease":false,"assets":[{{"name":"{name}","size":5000000,"digest":"sha256:{}","browser_download_url":"{FILES}v{v}/{name}"}}]}}"#, "AB".repeat(32))
     }
     #[test]
     fn version_la_plus_recente() {
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn version_douteuse_ignoree() {
         let ok = release("0.9.0");
-        for bad in [ok.replace("github.com/SOGA05", "exemple.com/x"), ok.replace("sha256:", "md5:"), ok.replace("\"draft\":false", "\"draft\":true"),
+        for bad in [ok.replace("github.com/SOGA05", "exemple.com/x"), ok.replace("sha256:", "md5:"), ok.replace("\"draft\":false", "\"draft\":true"), ok.replace("\"prerelease\":false", "\"prerelease\":true"),
             ok.replace("5000000", "900000000"), ok.replace("v0.9.0\",\"draft", "v0.9.0-x\",\"draft"), ok.replace("https:", "http:")] {
             assert!(bad != ok);
             assert_eq!(newest(format!("[{bad}]").as_bytes(), "0.7.0"), Some(None), "{bad}");

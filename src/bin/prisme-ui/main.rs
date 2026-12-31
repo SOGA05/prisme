@@ -72,6 +72,9 @@ struct App {
     undo: Vec<Config>,
     redo: Vec<Config>,
     changed_at: Instant,
+    /// Appui de souris en cours, et celui du dernier changement (heure de l'appui).
+    press: Option<f64>,
+    changed_in: Option<f64>,
     /// La prochaine modification est une étape d'annulation à part entière.
     step: bool,
     autostart: bool,
@@ -112,7 +115,7 @@ impl App {
         App {
             lang: cfg.lang, leds: layout::build(&cfg), ipc, live, cfg, seq, status: None, frame: vec![], tab: Tab::Layer, sel: 0, stop: 0,
             brush: [255, 90, 0], brush_mode: LedMode::Fixed, solo: None, zoomed: String::new(), others: Default::default(), install: Default::default(), updates: Default::default(), report: None, drag_zone: None, rename: None, import: None, pick: None, toast: None, undo: vec![], redo: vec![],
-            changed_at: Instant::now(), step: true, autostart: live && win::autostart(),
+            changed_at: Instant::now(), press: None, changed_in: None, step: true, autostart: live && win::autostart(),
             found: if live { devices::detected() } else { devices::Detected::ALL }, ram: if live { prisme::ram::sticks() } else { vec![] }, apps: vec![], script_err: Default::default(),
             started: Instant::now(), born: Instant::now(), light: Light::default(), previews: Default::default(),
             ids: vec![], ids_of: String::new(), next_id: 0, lift: None, screens: screens::View::new(board), scene: Rect::ZERO, tour: None, news: false, greeted: !live, spots: Default::default(),
@@ -150,17 +153,15 @@ impl App {
         (1..).map(|i| if i == 1 { base.to_string() } else { format!("{base} {i}") })
             .find(|n| !self.cfg.profiles.iter().any(|p| p.name == *n)).unwrap()
     }
-    fn add_profile(&mut self, name: &str, layers: Vec<Layer>) {
-        let name = self.unique(name);
+    fn add_profile(&mut self, p: Profile) {
+        let name = self.unique(&p.name);
         self.cfg.active = name.clone();
-        self.cfg.profiles.push(Profile { name, layers, ..Default::default() });
+        self.cfg.profiles.push(Profile { name, ..p });
         self.step = true;
         self.select(0);
     }
     fn copy_profile(&mut self, i: usize) {
-        let p = self.cfg.profiles[i].clone();
-        self.add_profile(&p.name, p.layers);
-        self.cfg.profiles.last_mut().unwrap().own = p.own;
+        self.add_profile(self.cfg.profiles[i].clone());
     }
     fn say(&mut self, text: String, undo: bool) {
         self.toast = Some((text, Instant::now(), undo));
@@ -184,8 +185,10 @@ impl App {
         if (Config { welcomed: self.cfg.welcomed, seen: self.cfg.seen.clone(), ..before.clone() }) == self.cfg {
             return self.send();
         }
-        // un réglage continu (réglette) compte pour une seule étape
-        if self.step || self.changed_at.elapsed() > Duration::from_millis(600) {
+        // un geste compte pour une seule étape, même lent : tant que le bouton de la souris n'est pas relâché
+        let same = self.press.is_some() && self.press == self.changed_in;
+        self.changed_in = self.press;
+        if self.step || (!same && self.changed_at.elapsed() > Duration::from_millis(600)) {
             self.undo.push(before);
             if self.undo.len() > 60 {
                 self.undo.remove(0);
@@ -442,16 +445,17 @@ impl App {
             f(&mut ui);
         };
         if tab == Tab::Settings {
-            let r = body.with_max_x(body.left() + body.width().min(1100.0));
+            let r = body.with_max_x(body.left() + body.width().min(1240.0));
             part(ui, "page", r, &mut |ui| {
                 ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.settings(ui));
             });
         } else {
             let side = body.with_min_x(body.right() - 340.0);
             let main = body.with_max_x(side.left() - GAP);
+            let help = if self.solo.is_some() { "Clic gauche : peindre. Clic droit : effacer. Glisse pour en faire plusieurs d'un coup." } else { "Glisse un appareil pour le placer comme chez toi. Le point en bas à droite change sa taille." };
             // la page « Appareils » donne toute la place à la scène
             let h = match tab {
-                Tab::Devices => body.height() - GAP - 26.0,
+                Tab::Devices => body.height() - GAP - 8.0 - ui.painter().layout(tr(help).into(), theme::font(13.0), DIM, main.width()).size().y,
                 _ => (main.width() * 0.6).min(body.height() * if tab == Tab::Screens { 0.58 } else { 0.62 }),
             };
             // la hauteur change en douceur d'une page à l'autre, sans traîner quand on agrandit la fenêtre
@@ -468,8 +472,7 @@ impl App {
             part(ui, "dessous", rest, &mut |ui| match tab {
                 Tab::Layer => self.profiles(ui),
                 Tab::Screens => self.screen_shelf(ui),
-                _ if self.solo.is_some() => widgets::hint(ui, "Clic gauche : peindre. Clic droit : effacer. Glisse pour en faire plusieurs d'un coup."),
-                _ => widgets::hint(ui, "Glisse un appareil pour le placer comme chez toi. Le point en bas à droite change sa taille."),
+                _ => widgets::hint(ui, help),
             });
             part(ui, "panneau", side, &mut |ui| {
                 ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match tab {
@@ -484,6 +487,11 @@ impl App {
         self.others_window(&ctx);
         self.report_window(&ctx);
         self.welcome(&ctx, full);
+        // l'appui en cours reste connu jusqu'à l'image où il est relâché
+        let (press, released) = ctx.input(|i| (i.pointer.press_start_time(), i.pointer.any_released()));
+        if press.is_some() || !released {
+            self.press = press;
+        }
         if self.cfg != before {
             self.commit(before);
         }
@@ -508,24 +516,30 @@ impl eframe::App for App {
     }
 }
 
-fn main() -> eframe::Result {
+/// Tient sur un portable de 1080 lignes agrandi à 175 %.
+const SMALLEST: [f32; 2] = [900.0, 520.0];
+
+fn main() {
     let Some(_one) = ipc::single_instance(ipc::UI_MUTEX) else {
-        win::focus_ui();
-        return Ok(());
+        return win::focus_ui();
     };
-    let (Ok(ipc), Ok(board)) = (Ipc::open(), Board::named(&ipc::space())) else { return Ok(()) };
+    let (Ok(ipc), Ok(board)) = (Ipc::open(), Board::named(&ipc::space())) else { return };
     prisme::report::watch("prisme-ui");
     prisme::update::tidy();
     lang::set(Lang::Auto);
     let opt = eframe::NativeOptions {
-        viewport: ViewportBuilder::default().with_title("Prisme").with_inner_size([1280.0, 820.0]).with_min_inner_size([1020.0, 660.0]).with_icon(logo()),
+        viewport: ViewportBuilder::default().with_title("Prisme").with_inner_size([1280.0, 820.0]).with_min_inner_size(SMALLEST).with_icon(logo()),
         ..Default::default()
     };
-    eframe::run_native("Prisme", opt, Box::new(|cc| {
+    let r = eframe::run_native("Prisme", opt, Box::new(|cc| {
         theme::install(&cc.egui_ctx);
         win::tint_title_bar([BG.r(), BG.g(), BG.b()]);
         Ok(Box::new(App::new(ipc, board, true)))
-    }))
+    }));
+    if let Err(e) = r {
+        // sans ce message, un clic sur Prisme semblerait ne rien faire
+        win::alert(&format!("{}\n\n{e}", tr("La fenêtre de Prisme ne peut pas s'ouvrir : la carte graphique ne répond pas. Installe ou mets à jour son pilote. L'éclairage, lui, continue.")));
+    }
 }
 
 fn logo() -> IconData {

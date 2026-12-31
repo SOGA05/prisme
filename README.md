@@ -14,7 +14,7 @@ Windows 10 et 11, écrit en Rust, libre et gratuit. Sans compte, sans pub, sans 
 
 </div>
 
-> **Candidate pour la 1.0.** Ça marche sur mon PC, il reste à voir sur le tien. Un souci, ou au contraire tout marche ? [Ouvre un ticket](../../issues) avec ton matériel et ce qui s'est passé.
+> **Version 1.0.** Le clavier Wooting 80HE, la carte mère Gigabyte B550M AORUS ELITE et l'écran TRYX PANORAMA sont vérifiés sur du vrai matériel. Pour le reste, le [tableau du matériel](#matériel) dit ce qui a été essayé et ce qui ne l'a pas encore été.
 
 ## Ce que ça consomme
 
@@ -47,9 +47,13 @@ Tu n'as pas à me croire : Prisme affiche son propre coût en direct, en bas à 
 
 ## Installer
 
-Télécharge l'installateur dans [Releases](../../releases), ou l'archive portable. Aucun droit administrateur n'est demandé.
+Télécharge l'installateur dans [Releases](../../releases/latest), ou l'archive portable. Aucun droit administrateur n'est demandé. Prisme suit la langue de Windows ; tu peux en changer dans Réglages, « Affichage ».
 
 > Windows peut afficher « Windows a protégé votre ordinateur », car les fichiers ne sont pas signés (un certificat est payant). Vérifie que ton fichier vient bien d'ici, compare son empreinte avec `SHA256SUMS.txt`, puis clique sur « Informations complémentaires » et « Exécuter quand même ». Tu peux aussi [compiler toi-même](CONTRIBUTING.md).
+
+**Mettre à jour** : Réglages, « Chercher une mise à jour ». Avec l'archive portable, quitte Prisme puis remplace les fichiers.
+
+**Désinstaller** : Paramètres de Windows, Applications, Prisme. Il te demande s'il faut aussi effacer tes profils, rangés dans `%APPDATA%\Prisme`.
 
 ## Matériel
 
@@ -89,11 +93,11 @@ Garde GIGABYTE Control Center ouvert : la pompe et les ventilateurs suivent la t
 
 Deux logiciels sur les mêmes LED se gênent, et des appareils peuvent rester introuvables. Au lancement, Prisme propose de fermer ceux qu'il connaît. Il ne désinstalle rien et ne change pas leur démarrage automatique. Ce choix est dans Réglages.
 
-Prisme est jeune. Si ton matériel marche, ou ne marche pas, [dis-le](../../issues) : c'est comme ça que ce tableau grandit.
+### Quelque chose ne marche pas ?
 
-**Un seul logiciel à la fois.** Si GIGABYTE Control Center, Wootility ou SignalRGB pilote les mêmes LED, les couleurs se battent.
-
-**Un clavier Wooting reste noir ?** Débranche-le et rebranche-le.
+- **Un appareil manque** : ouvre « Un appareil manque ? », en bas de la page Appareils. Prisme y explique quoi faire selon ton cas.
+- **Un clavier Wooting reste noir** : débranche-le et rebranche-le.
+- **Autre chose** : Réglages, « Signaler un problème », puis colle le résumé dans [un ticket](../../issues). Un appareil « non testé » qui marche chez toi m'intéresse autant : c'est comme ça que ce tableau grandit.
 
 ## Écrire un effet
 

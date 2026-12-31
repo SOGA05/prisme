@@ -100,8 +100,9 @@ impl App {
                 p.line_segment([rr.left_top() + vec2(round, 0.5), rr.right_top() + vec2(-round, 0.5)], Stroke::new(1.0, Color32::from_white_alpha((38.0 * shown) as u8)));
             }
             let label = tr(l.label);
-            if !label.is_empty() && rr.width() > 13.0 {
-                let size = (rr.height() * 0.4).min(rr.width() / label.chars().count() as f32 * 1.35).clamp(6.5, 14.0);
+            let size = (rr.height() * 0.4).min(rr.width() / label.chars().count().max(1) as f32 * 1.35).min(14.0);
+            // un nom qui ne tient pas dans sa touche gênerait plus qu'il n'aiderait
+            if !label.is_empty() && size > 5.5 {
                 let lum = face[0] * 0.3 + face[1] * 0.59 + face[2] * 0.11;
                 let col = if lum > 0.5 { Color32::from_black_alpha(200) } else { Color32::from_white_alpha(170) };
                 p.text(rr.center(), Align2::CENTER_CENTER, label, font(size), col.gamma_multiply(shown));

@@ -80,11 +80,15 @@ pub fn run(j: &Job) {
 
 // ---------------------------------------------------------------- Écrans dessinés image par image
 
+/// Un fichier peut arriver après coup : disque pas encore prêt à l'ouverture de session, ffmpeg installé entre-temps.
+const AGAIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
+
 /// Dessine tant que l'écran répond. `size` donne la taille à dessiner, `show` envoie l'image.
 fn paint(j: &Job, mut size: impl FnMut(&Screen) -> Result<(u32, u32), String>, mut show: impl FnMut(&Canvas, &Screen) -> Result<(), String>, resend: Duration) -> Result<(), String> {
     let (mut p, mut c) = (Painter::default(), Canvas::default());
     let mut media: Option<Media> = None;
-    let mut broken: Option<(String, String)> = None;
+    // média illisible : (fichier, raison, dernier essai)
+    let mut broken: Option<(String, String, Instant)> = None;
     let mut before: Option<(Screen, Live, bool, Vec<Rgb>)> = None;
     let mut sent = Instant::now() - Duration::from_secs(99);
     let (mut count, mut count_at) = (0u32, Instant::now());
@@ -95,16 +99,16 @@ fn paint(j: &Job, mut size: impl FnMut(&Screen) -> Result<(u32, u32), String>, m
         c.resize(w, h);
         let mut fresh = false;
         if s.back == Back::Media && !s.media.is_empty() {
-            if !media.as_ref().is_some_and(|m| m.is(&s.media, w, h, s.fill)) && broken.as_ref().is_none_or(|b| b.0 != s.media) {
+            if !media.as_ref().is_some_and(|m| m.is(&s.media, w, h, s.fill)) && broken.as_ref().is_none_or(|b| b.0 != s.media || b.2.elapsed() > AGAIN) {
                 media = None;
                 match Media::open(&s.media, w, h, s.fill) {
                     Ok(m) => (media, broken, fresh) = (Some(m), None, true),
-                    Err(e) => broken = Some((s.media.clone(), e)),
+                    Err(e) => broken = Some((s.media.clone(), e, Instant::now())),
                 }
             }
             match media.as_mut().map(|m| m.advance(t)) {
                 Some(Ok(new)) => fresh |= new,
-                Some(Err(e)) => (media, broken) = (None, Some((s.media.clone(), e))),
+                Some(Err(e)) => (media, broken) = (None, Some((s.media.clone(), e, Instant::now()))),
                 None => {}
             }
         } else {
@@ -215,12 +219,20 @@ fn serve<T: tryx::Transport>(j: &Job, mut d: Device<T>, free: &dyn Fn() -> Resul
     let (mut seen, mut since) = (j.cfg(), Instant::now() - Duration::from_secs(1));
     // dernière demande traitée, réussie ou non : un échec n'est jamais répété en boucle
     let mut done: Option<Screen> = None;
+    let mut absent: Option<Instant> = None;
     let mut shown: Vec<Info> = vec![];
     let (mut ping, mut metrics, mut looked, mut lease) = (Instant::now(), Instant::now(), Instant::now(), false);
     while !j.stopped() {
         let s = j.cfg();
         if s != seen {
             (seen, since) = (s.clone(), Instant::now());
+        }
+        // un fichier introuvable est attendu, sans rien renvoyer à l'écran d'ici là
+        if absent.is_some_and(|t| t.elapsed() > AGAIN) {
+            absent = Some(Instant::now());
+            if std::path::Path::new(&s.media).is_file() {
+                (absent, done) = (None, None);
+            }
         }
         // attendre la fin du geste : chaque réglage est écrit dans la mémoire de l'écran
         if done.as_ref() != Some(&s) && since.elapsed() > Duration::from_millis(500) {
@@ -229,6 +241,7 @@ fn serve<T: tryx::Transport>(j: &Job, mut d: Device<T>, free: &dyn Fn() -> Resul
             if let Some(e) = problem.take_if(|e| !e.ends_with('.')) {
                 return Err(e);
             }
+            absent = (!s.media.is_empty() && !std::path::Path::new(&s.media).is_file()).then(Instant::now);
             let live = j.hub.live.lock().unwrap().clone();
             if !(shown.is_empty() && s.panel.infos.is_empty()) {
                 shown = s.panel.infos.clone();
@@ -476,6 +489,14 @@ mod tests {
         j.cfg.lock().unwrap().back = Back::Media;
         j.cfg.lock().unwrap().media = "C:/rien.png".into();
         until(&j, "fichier absent", |s| s.phase == Phase::Problem && s.text.contains("n'existe plus"));
+        // il arrive plus tard : l'écran l'affiche tout seul
+        let dir = media::tests::dir("tardif");
+        let g = dir.join("a.gif");
+        j.cfg.lock().unwrap().media = g.to_str().unwrap().into();
+        std::thread::sleep(Duration::from_millis(300));
+        media::tests::make_gif(&g, &[[255, 0, 0]]);
+        until(&j, "fichier revenu", |s| s.phase == Phase::On);
+        std::fs::remove_dir_all(dir).unwrap();
         j.stop.store(true, Relaxed);
         t.join().unwrap().unwrap();
     }

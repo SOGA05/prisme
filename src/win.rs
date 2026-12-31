@@ -88,12 +88,18 @@ pub fn pick_file<'a>(title: &str, exts: impl Iterator<Item = &'a &'a str>) -> Op
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]).ok()?;
-        d.Show(FindWindowW(PCWSTR::null(), w!("Prisme")).ok()).ok()?;
+        d.Show(ui_window()).ok()?;
         let p = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let s = p.to_string().ok();
         CoTaskMemFree(Some(p.0 as _));
         s
     }
+}
+
+/// La fenêtre de réglage, si elle est ouverte. Un dossier « Prisme » de l'Explorateur porte le même titre :
+/// la classe, celle de winit, évite de les confondre.
+fn ui_window() -> Option<HWND> {
+    unsafe { FindWindowW(w!("Window Class"), w!("Prisme")).ok() }
 }
 
 /// Réglage Windows « Effets d'animation ».
@@ -108,7 +114,7 @@ pub fn animations() -> bool {
 pub fn tint_title_bar(c: [u8; 3]) {
     use windows::Win32::Graphics::Dwm::*;
     unsafe {
-        let Ok(h) = FindWindowW(PCWSTR::null(), w!("Prisme")) else { return };
+        let Some(h) = ui_window() else { return };
         let v = c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16;
         for a in [DWMWA_CAPTION_COLOR, DWMWA_BORDER_COLOR] {
             let _ = DwmSetWindowAttribute(h, a, &v as *const _ as _, 4);
@@ -116,10 +122,16 @@ pub fn tint_title_bar(c: [u8; 3]) {
     }
 }
 
+/// Message simple de Windows, quand la fenêtre de Prisme ne peut pas s'afficher.
+pub fn alert(text: &str) {
+    unsafe {
+        MessageBoxW(None, &windows::core::HSTRING::from(text), w!("Prisme"), MB_OK | MB_ICONWARNING);
+    }
+}
 /// Ramène au premier plan l'interface déjà ouverte.
 pub fn focus_ui() {
     unsafe {
-        if let Ok(h) = FindWindowW(PCWSTR::null(), w!("Prisme")) {
+        if let Some(h) = ui_window() {
             let _ = ShowWindow(h, SW_RESTORE);
             let _ = SetForegroundWindow(h);
         }

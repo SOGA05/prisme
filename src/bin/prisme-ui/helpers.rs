@@ -12,6 +12,7 @@ use prisme::update::{self, Release};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 type List = Vec<&'static Rival>;
 type Done = Result<(), String>;
@@ -65,6 +66,8 @@ pub struct Updates {
     search: Option<(Receiver<News>, bool)>,
     pub found: Option<Release>,
     job: Option<(Receiver<Done>, Arc<AtomicU32>)>,
+    /// L'installateur est lancé : il ferme cette fenêtre, sauf si quelque chose l'en empêche.
+    launched: Option<Instant>,
     pub error: String,
     begun: bool,
 }
@@ -113,14 +116,13 @@ impl App {
         }
         if let Some((rx, _)) = &self.updates.job {
             match rx.try_recv() {
+                Err(TryRecvError::Empty) => {}
+                Ok(Err(e)) => (self.updates.job, self.updates.error) = (None, e),
                 // réussite : l'installateur ferme cette fenêtre puis la rouvre
-                Err(TryRecvError::Empty) | Ok(Ok(())) => {}
-                Err(TryRecvError::Disconnected) if self.updates.error.is_empty() => {}
-                r => {
-                    self.updates.job = None;
-                    if let Ok(Err(e)) = r {
-                        self.updates.error = e;
-                    }
+                _ if self.updates.launched.get_or_insert_with(Instant::now).elapsed() < Duration::from_secs(90) => {}
+                _ => {
+                    (self.updates.job, self.updates.launched) = (None, None);
+                    self.updates.error = "La mise à jour n'a pas abouti. Réessaie, ou télécharge-la sur la page des versions.".into();
                 }
             }
         }
@@ -281,6 +283,7 @@ impl App {
         }
         let busy = self.others.closing.is_some();
         let (mut close, mut keep) = (false, false);
+        let high = ctx.content_rect().height();
         let r = modal(ctx, "autres logiciels", 430.0, |ui| {
             let many = self.others.ask.len() > 1;
             ui.heading(tr(if many { "D'autres logiciels RGB sont ouverts" } else { "Un autre logiciel RGB est ouvert" }));
@@ -291,14 +294,16 @@ impl App {
             });
             ui.add_space(4.0);
             ui.add_enabled_ui(!busy, |ui| {
-                for (r, on) in &mut self.others.ask {
-                    toggle(ui, on, r.name);
-                    match r.also {
-                        Also::Nothing => {}
-                        Also::Buttons => hint(ui, "Gère aussi tes macros et tes boutons : ils s'arrêtent avec lui."),
-                        Also::Cooling => hint(ui, "Gère aussi tes ventilateurs ou ta pompe : garde-le ouvert si tu y as réglé des vitesses."),
+                ScrollArea::vertical().max_height((high - 330.0).max(120.0)).show(ui, |ui| {
+                    for (r, on) in &mut self.others.ask {
+                        toggle(ui, on, r.name);
+                        match r.also {
+                            Also::Nothing => {}
+                            Also::Buttons => hint(ui, "Gère aussi tes macros et tes boutons : ils s'arrêtent avec lui."),
+                            Also::Cooling => hint(ui, "Gère aussi tes ventilateurs ou ta pompe : garde-le ouvert si tu y as réglé des vitesses."),
+                        }
                     }
-                }
+                });
                 ui.separator();
                 toggle(ui, &mut self.others.quiet, "Ne plus demander");
             });

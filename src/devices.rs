@@ -95,6 +95,15 @@ pub struct MoboFrame {
     pub single: [Option<Rgb>; 3],
 }
 
+impl MoboFrame {
+    /// Ce qu'il faut envoyer après `last`. Une image identique est un rappel : tout redire, un autre logiciel a pu
+    /// changer les couleurs, et c'est aussi ce qui révèle un contrôleur disparu.
+    fn since(&self, last: &MoboFrame) -> ([bool; 2], [bool; 3]) {
+        let again = self == last;
+        (std::array::from_fn(|k| again || self.strips[k] != last.strips[k]), std::array::from_fn(|k| again || self.single[k] != last.single[k]))
+    }
+}
+
 pub struct Mobo {
     h: Hid,
     /// Position de R, V, B dans un pixel, lue dans le contrôleur.
@@ -180,14 +189,15 @@ impl Driver for Mobo {
             }
             self.sizes = Some(sizes);
         }
+        let (strips, single) = f.since(&self.last);
         for k in 0..2 {
-            if f.strips[k] != self.last.strips[k] && !strip_packets(STRIP_CMD[k], self.order[k], &f.strips[k]).iter().all(|p| self.h.set_feature(p)) {
+            if strips[k] && !strip_packets(STRIP_CMD[k], self.order[k], &f.strips[k]).iter().all(|p| self.h.set_feature(p)) {
                 return false;
             }
         }
         let mut mask = 0u8;
         for k in 0..3 {
-            if let (Some(c), true) = (f.single[k], f.single[k] != self.last.single[k]) {
+            if let (Some(c), true) = (f.single[k], single[k]) {
                 if !self.h.set_feature(&static_packet(SINGLE[k], c)) {
                     return false;
                 }
@@ -366,6 +376,13 @@ mod tests {
         assert_eq!(p[0][..8], [0xCC, 0x59, 0, 0, 57, 2, 1, 3]); // GRB
         assert_eq!(p[1][..8], [0xCC, 0x59, 57, 0, 3, 2, 1, 3]);
         assert!(p[1][8..].iter().all(|b| *b == 0));
+    }
+    #[test]
+    fn une_image_repetee_est_renvoyee_en_entier() {
+        let a = MoboFrame { strips: [vec![[1; 3]; 4], vec![]], single: [Some([9; 3]), None, None] };
+        let b = MoboFrame { single: [Some([8; 3]), None, None], ..a.clone() };
+        assert_eq!(b.since(&a), ([false, false], [true, false, false]), "seulement ce qui change");
+        assert_eq!(a.since(&a), ([true; 2], [true; 3]), "rappel : une couleur fixe est rétablie");
     }
     #[test]
     fn paquet_fixe() {

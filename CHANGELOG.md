@@ -1,5 +1,36 @@
 # Historique
 
+## 1.0.0
+
+Pas de nouveauté : tout le code a été relu, et voici ce qui est corrigé.
+
+**Éclairage**
+
+- Si l'éclairage est coupé quand Prisme démarre, les LED s'éteignent vraiment. Avant, elles gardaient leur couleur d'usine.
+- Carte mère Gigabyte : une couleur fixe changée par un autre logiciel est rétablie en quelques secondes.
+- OpenRGB : le nombre de LED de chaque prise est gardé. Si OpenRGB l'oublie, Prisme le lui redonne.
+- Écrans : une image rangée sur un disque pas encore prêt au démarrage s'affiche dès qu'elle est disponible.
+
+**Réglages**
+
+- Une coupure de courant ne peut plus laisser un fichier de réglages vide, et Prisme en garde une copie saine.
+- Une seule valeur illisible ne fait plus repartir tous les réglages à zéro.
+- Un profil partagé garde les réglages propres à chaque appareil.
+
+**Fenêtre et Windows**
+
+- L'icône près de l'horloge apparaît même si Windows est lent à ouvrir la session, et son menu est net sur un écran agrandi.
+- La fenêtre peut descendre à 900 × 520 : elle tient sur un portable au texte agrandi.
+- Nombres à virgule selon la langue, touches de l'AL80 dans la langue de Prisme.
+- Si la carte graphique empêche la fenêtre de s'ouvrir, un message le dit.
+- « Prisme » s'affiche comme il faut dans le Gestionnaire des tâches.
+
+**Mises à jour**
+
+- Prisme ne propose que des versions stables.
+- L'installateur ferme aussi la fenêtre quand le moteur est arrêté, et ne peut plus viser un dossier nommé « Prisme ».
+- Une mise à jour qui n'aboutit pas est signalée, au lieu de rester « en cours ».
+
 ## 0.11.0, candidate pour la 1.0
 
 - Plus aucune nouveauté d'ici la 1.0 : seulement des corrections.

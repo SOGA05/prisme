@@ -23,6 +23,7 @@ use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Input::*;
 use windows::Win32::UI::Shell::*;
@@ -65,6 +66,7 @@ impl Shared {
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_KEYS: u32 = WM_APP + 2;
 const WM_HOTKEYS: u32 = WM_APP + 3;
+const TRAY_TIMER: usize = 1;
 
 // ---------------------------------------------------------------- Moteur
 
@@ -84,6 +86,7 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
     let mut orgb: Option<Worker<OpenRgb>> = None;
     let mut server = Server::default();
     let mut resize_at: Option<Instant> = None;
+    openrgb::want(cfg.sizes());
     // au démarrage de Windows, les autres logiciels RGB arrivent un par un : plusieurs passages
     let born = Instant::now();
     let mut sweeps = vec![120, 45, 15, 2];
@@ -97,6 +100,8 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
     let mut inp = Inputs::default();
     let mut hits: Vec<(u16, Instant)> = vec![];
     let (mut running, mut dirty): (usize, Option<Instant>) = (usize::MAX, None);
+    // même éteint, il faut une première image : sans elle, un appareil garderait sa couleur d'usine
+    let mut redraw = true;
     let (mut keys_on, mut hot_on) = (false, false);
     let mut master = 0.0f32;
     // tour d'allumage : au démarrage, au réveil et quand on rallume ; il attend que les LED soient permises
@@ -130,10 +135,10 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
             }
             if reloaded {
                 if let Some((_, c)) = ipc.get_config() {
-                    if !c.resized().is_empty() {
+                    cfg = c;
+                    if cfg.openrgb && cfg.resized() {
                         resize_at = Some(Instant::now());
                     }
-                    cfg = c;
                     running = usize::MAX;
                     dirty = Some(Instant::now());
                 }
@@ -192,10 +197,12 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
         }
         server.tick(&cfg, orgb.as_ref().is_some_and(|o| o.connected()), cfg.others != Others::Keep, reloaded);
         // laisser finir la saisie du nombre de LED avant de le transmettre
-        if let (Some(o), true) = (&mut orgb, resize_at.is_some_and(|t| t.elapsed() > Duration::from_millis(700))) {
+        if resize_at.is_some_and(|t| t.elapsed() > Duration::from_millis(700)) {
             resize_at = None;
-            openrgb::resize(cfg.resized());
-            o.reopen();
+            openrgb::want(cfg.sizes());
+            if let Some(o) = &mut orgb {
+                o.reopen();
+            }
         }
         if let Some(z) = orgb.as_ref().and_then(|_| openrgb::take_found()) {
             // OpenRGB voit aussi le matériel que Prisme pilote déjà : ne pas l'allumer deux fois
@@ -203,6 +210,7 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
             let twin = |e: &Ext| match e.twin.as_str() { "kb" => k, "" => false, _ => m };
             if cfg.merge_ext(z, twin) {
                 cfg.normalize();
+                openrgb::want(cfg.sizes());
                 ipc.put_config(&cfg, false);
                 (running, dirty) = (usize::MAX, Some(now));
             }
@@ -234,7 +242,7 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
             // une retouche en direct s'applique sans fondu
             let fade = if running == usize::MAX { 0.0 } else { cfg.fade_ms as f32 / 1000.0 };
             r.set(layout::build(&cfg), &cfg.profiles[want], fade);
-            running = want;
+            (running, redraw) = (want, true);
             sh.iso.store(cfg.iso, Relaxed);
         }
 
@@ -291,7 +299,8 @@ fn engine(sh: Arc<Shared>, ipc: Arc<Ipc>, mut cfg: Config, hwnd: Hwnd) {
         let step = dt.min(0.1) / 0.35;
         master = if goal > master { (master + step).min(goal) } else { (master - step).max(goal) };
 
-        if !dark || master > 0.0 {
+        if !dark || master > 0.0 || redraw {
+            redraw = false;
             // après une longue pause, l'animation reprend sans bond
             let t = Instant::now();
             let mut f = r.render(dt.min(0.1), &inp).to_vec();
@@ -387,6 +396,19 @@ struct Ui {
 thread_local!(static UI: RefCell<Option<Ui>> = const { RefCell::new(None) });
 fn ui<T>(f: impl FnOnce(&mut Ui) -> T) -> Option<T> {
     UI.with(|u| u.try_borrow_mut().ok().and_then(|mut u| u.as_mut().map(f)))
+}
+
+/// Pose l'icône près de l'horloge. Windows peut la refuser à l'ouverture de session, tant que la barre des tâches
+/// n'est pas prête : il faut alors réessayer.
+fn tray(h: HWND) {
+    let Some(nid) = ui(|u| u.nid) else { return };
+    unsafe {
+        if Shell_NotifyIconW(NIM_ADD, &nid).as_bool() || Shell_NotifyIconW(NIM_MODIFY, &nid).as_bool() {
+            let _ = KillTimer(Some(h), TRAY_TIMER);
+        } else {
+            SetTimer(Some(h), TRAY_TIMER, 3000, None);
+        }
+    }
 }
 
 fn open_ui() {
@@ -485,6 +507,8 @@ fn menu(hwnd: HWND) {
         let _ = GetCursorPos(&mut pt);
         let _ = SetForegroundWindow(hwnd);
         let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, None, hwnd, None).0 as usize;
+        // sans ce message, un second clic pourrait refermer aussitôt le menu suivant
+        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(m);
         match id {
             1 => open_ui(),
@@ -557,9 +581,8 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
             WM_CLOSE => PostQuitMessage(0),
-            m if ui(|u| u.taskbar_msg == m).unwrap_or(false) => {
-                ui(|u| Shell_NotifyIconW(NIM_ADD, &u.nid));
-            }
+            WM_TIMER if w.0 == TRAY_TIMER => tray(h),
+            m if ui(|u| u.taskbar_msg == m).unwrap_or(false) => tray(h),
             _ => return DefWindowProcW(h, msg, w, l),
         }
         LRESULT(0)
@@ -585,10 +608,15 @@ fn main() -> windows::core::Result<()> {
         return Ok(());
     };
     prisme::report::watch("prisme");
+    unsafe {
+        // menu net sur un écran agrandi
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
     let ipc = Arc::new(Ipc::open()?);
     let first = !Config::path().exists();
     lang::set(Lang::Auto);
     let mut cfg = Config::load();
+    Config::keep_copy();
     if first {
         // premier lancement : n'afficher que ce qui est vraiment branché
         let d = detected();
@@ -625,7 +653,6 @@ fn main() -> windows::core::Result<()> {
         for (d, s) in nid.szTip.iter_mut().zip("Prisme".encode_utf16()) {
             *d = s;
         }
-        let _ = Shell_NotifyIconW(NIM_ADD, &nid);
         UI.with(|u| {
             *u.borrow_mut() = Some(Ui {
                 sh: sh.clone(), ipc: ipc.clone(), nid,
@@ -633,6 +660,7 @@ fn main() -> windows::core::Result<()> {
                 down: [false; 512], names: vec![],
             })
         });
+        tray(hwnd);
         let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
         let hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         sh.st.lock().unwrap().exe = exe_of(GetForegroundWindow());

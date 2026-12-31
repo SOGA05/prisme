@@ -774,7 +774,7 @@ impl App {
                 if pick == Pick::Profile {
                     ui.horizontal(|ui| {
                         if btn(ui, tr("Profil vide")).clicked() {
-                            self.add_profile(tr("Mon profil"), vec![]);
+                            self.add_profile(Profile { name: tr("Mon profil").into(), ..Default::default() });
                             done = true;
                         }
                         if btn(ui, tr("Copie du profil actif")).clicked() {
@@ -793,7 +793,7 @@ impl App {
                         ui.horizontal(|ui| {
                             for p in line {
                                 if self.choice(ui, &p.name, &p.layers) {
-                                    self.add_profile(&p.name, p.layers.clone());
+                                    self.add_profile(p.clone());
                                     done = true;
                                 }
                             }
@@ -885,8 +885,9 @@ impl App {
             ui.horizontal(|ui| {
                 if btn(ui, tr("Ajouter ce profil")).clicked() {
                     match serde_json::from_str::<Profile>(&txt) {
+                        Ok(p) if p.layers.is_empty() && p.own.is_empty() => err = tf("Ce texte n'est pas un profil valide (ligne {}).", &["1"]),
                         Ok(p) => {
-                            self.add_profile(&p.name, p.layers);
+                            self.add_profile(p);
                             keep = false;
                         }
                         Err(e) => err = tf("Ce texte n'est pas un profil valide (ligne {}).", &[&e.line().to_string()]),

@@ -14,7 +14,7 @@ Windows 10 and 11, written in Rust, free and open source. No account, no ads, no
 
 </div>
 
-> **1.0 candidate.** It works on my PC, now let's see about yours. Something wrong, or everything working? [Open an issue](../../issues) with your hardware and what happened.
+> **Version 1.0.** The Wooting 80HE keyboard, the Gigabyte B550M AORUS ELITE motherboard and the TRYX PANORAMA screen are verified on real hardware. For everything else, the [hardware table](#hardware) says what has been tried and what has not yet.
 
 ## What it costs
 
@@ -47,9 +47,13 @@ You don't have to take my word for it: Prisme shows its own cost live, at the bo
 
 ## Install
 
-Download the installer (`Prisme-...-installateur.exe`) from [Releases](../../releases), or the portable archive. No administrator rights needed. Prisme follows your Windows language; you can change it in Settings, Display.
+Download the installer (`Prisme-...-installateur.exe`) from [Releases](../../releases/latest), or the portable archive. No administrator rights needed. Prisme follows your Windows language; you can change it in Settings, Display.
 
 > Windows may show "Windows protected your PC", because the files are not signed (a certificate costs money). Make sure your file comes from here, compare its hash with `SHA256SUMS.txt`, then click "More info" and "Run anyway". You can also build it yourself: `cargo build --release --bins`.
+
+**Update**: Settings, "Check for updates". With the portable archive, quit Prisme and replace the files.
+
+**Uninstall**: Windows Settings, Apps, Prisme. It asks whether to delete your profiles too, kept in `%APPDATA%\Prisme`.
 
 ## Hardware
 
@@ -85,11 +89,11 @@ On the Devices page, in the "Other devices (OpenRGB)" card, click "Install OpenR
 
 Two apps on the same LEDs get in each other's way, and some devices may not be found. At startup, Prisme offers to close the ones it knows. It uninstalls nothing and does not change their automatic startup. This choice is in Settings.
 
-Prisme is young. If your hardware works, or doesn't, [say so](../../issues): that is how this table grows.
+### Something not working?
 
-**One program at a time.** If GIGABYTE Control Center, Wootility or SignalRGB controls the same LEDs, the colors will fight.
-
-**A Wooting keyboard stays dark?** Unplug it and plug it back in.
+- **A device is missing**: open "Is a device missing?" at the bottom of the Devices page. Prisme explains what to do in your case.
+- **A Wooting keyboard stays dark**: unplug it and plug it back in.
+- **Anything else**: Settings, "Report a problem", then paste the summary into [an issue](../../issues). An "untested" device that works for you is just as interesting: that is how this table grows.
 
 ## Write an effect
 

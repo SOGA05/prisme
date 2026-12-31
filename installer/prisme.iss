@@ -86,20 +86,31 @@ begin
   Result := ExpandConstant('{param:ouvrir|0}') = '1';
 end;
 
+{ La classe évite de fermer un dossier « Prisme » ouvert dans l'Explorateur, qui porte le même titre. }
+function FindWindowW(ClassName, Title: String): HWND;
+  external 'FindWindowW@user32.dll stdcall';
+
+function Running(): Boolean;
+begin
+  Result := (FindWindowByClassName('PrismeEngine') <> 0) or CheckForMutexes('Local\PrismeEngine,Local\PrismeUi,Local\PrismeEcrans');
+end;
+
 { Ferme l'interface et le moteur proprement : la configuration est enregistrée et les LED rendues. }
 procedure StopPrisme();
 var
   Code, I: Integer;
   Wnd: HWND;
 begin
-  Wnd := FindWindowByWindowName('Prisme');
-  if (Wnd <> 0) and (FindWindowByClassName('PrismeEngine') <> 0) then
+  if not Running() then
+    Exit;
+  Wnd := FindWindowW('Window Class', 'Prisme');
+  if Wnd <> 0 then
     PostMessage(Wnd, 16, 0, 0);
   if FileExists(ExpandConstant('{app}\prisme.exe')) then
     Exec(ExpandConstant('{app}\prisme.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  for I := 1 to 50 do
+  for I := 1 to 80 do
   begin
-    if (FindWindowByClassName('PrismeEngine') = 0) and not CheckForMutexes('Local\PrismeEcrans') then
+    if not Running() then
       Break;
     Sleep(100);
   end;

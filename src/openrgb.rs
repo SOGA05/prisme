@@ -35,11 +35,13 @@ pub fn take_found() -> Option<Vec<Zone>> {
     FOUND.lock().unwrap().take()
 }
 
-/// Nombres de LED à appliquer à la prochaine connexion : (identifiant de zone, LED).
-static RESIZE: Mutex<Vec<(String, u32)>> = Mutex::new(vec![]);
-/// À suivre d'une reconnexion : la place de toutes les LED de l'appareil peut changer.
-pub fn resize(v: Vec<(String, u32)>) {
-    *RESIZE.lock().unwrap() = v;
+/// Nombre de LED voulu pour chaque prise ARGB, gardé d'une connexion à l'autre : (identifiant de zone, LED, demandé).
+/// « Demandé » : l'utilisateur vient de le changer dans Prisme. Sinon, il ne sert que si OpenRGB l'a oublié.
+pub type Size = (String, u32, bool);
+static SIZES: Mutex<Vec<Size>> = Mutex::new(vec![]);
+/// Après un changement, à suivre d'une reconnexion : la place de toutes les LED de l'appareil peut changer.
+pub fn want(v: Vec<Size>) {
+    *SIZES.lock().unwrap() = v;
 }
 
 struct Device {
@@ -205,7 +207,7 @@ impl OpenRgb {
         o.s.write_all(&packet(0, NAME, b"Prisme\0")).ok()?;
         let n = Reader(&o.ask(0, COUNT, &[])?).u32()?.min(64);
         let mut found = vec![];
-        let sizes = std::mem::take(&mut *RESIZE.lock().unwrap());
+        let sizes = SIZES.lock().unwrap().clone();
         for index in 0..n {
             let req = proto.to_le_bytes();
             let d = o.ask(index, DATA, if proto > 0 { &req } else { &[] })?;
@@ -218,7 +220,7 @@ impl OpenRgb {
             for (i, z) in p.zones.iter().enumerate() {
                 let id = format!("{EXT}{name}:{i}");
                 let want = if z.range.1 > 0 {
-                    sizes.iter().find(|s| s.0 == id).map(|s| s.1.clamp(z.range.0, z.range.1)).filter(|w| *w != z.count)
+                    sizes.iter().find(|s| s.0 == id && (s.2 || z.count == 0)).map(|s| s.1.clamp(z.range.0, z.range.1)).filter(|w| *w != z.count)
                 } else {
                     // Prise d'une seule couleur (cartes MSI) : OpenRGB la cache tant qu'elle n'a pas de taille.
                     (z.count == 0).then_some(ONE_COLOR)
@@ -396,10 +398,15 @@ mod tests {
         };
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
+        let forget = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let lost = forget.clone();
         std::thread::spawn(move || {
             let mut size = [0; 3];
             for s in l.incoming() {
                 let mut s = s.unwrap();
+                if lost.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                    size = [0; 3];
+                }
                 let mut h = [0u8; 16];
                 while s.read_exact(&mut h).is_ok() {
                     let f = |i: usize| u32::from_le_bytes(h[i..i + 4].try_into().unwrap());
@@ -425,12 +432,22 @@ mod tests {
         let mut c = crate::model::Config { openrgb: true, ..Default::default() };
         assert!(c.merge_ext(z, |_| false));
         c.normalize();
-        assert!(c.resized().is_empty());
+        assert!(!c.resized());
         c.zones.get_mut("orgb:Carte:0").unwrap().leds = 30;
-        resize(c.resized());
+        assert!(c.resized());
+        want(c.sizes());
         let (_, z) = OpenRgb::connect(addr).unwrap();
         assert_eq!((z[0].1, z[1].2.first), (30, 30), "les LED suivantes sont décalées");
-        assert!(c.merge_ext(z, |_| false) && c.resized().is_empty());
+        assert!(c.merge_ext(z, |_| false) && !c.resized());
+        want(c.sizes());
+        // OpenRGB a perdu ses tailles : Prisme les redonne tout seul
+        forget.store(true, std::sync::atomic::Ordering::Relaxed);
+        let (_, z) = OpenRgb::connect(addr).unwrap();
+        assert_eq!(z[0].1, 30, "taille perdue");
+        assert!(!c.merge_ext(z, |_| false));
+        // une taille changée dans OpenRGB lui-même est respectée
+        want(vec![("orgb:Carte:0".into(), 12, false)]);
+        assert_eq!(OpenRgb::connect(addr).unwrap().1[0].1, 30);
     }
     #[test]
     fn donnees_tronquees_ou_corrompues() {

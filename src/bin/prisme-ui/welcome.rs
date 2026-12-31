@@ -12,8 +12,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 type Item = (&'static str, &'static str, &'static [Effect]);
 /// Ce qui a changé, version par version, la plus récente d'abord. Un test exige une entrée pour la version en cours.
 pub const NEWS: &[(&str, &[Item])] = &[
-    ("0.11.0", &[
-        ("Dernière étape avant la 1.0", "Quelque chose cloche chez toi ? Clique sur « Signaler un problème » dans Réglages : c'est le moment idéal pour le corriger.", &[]),
+    ("1.0.0", &[
+        ("La première version complète", "Pas de nouveauté cette fois : tout le code a été relu, et ce qui clochait est corrigé.", &[]),
+        ("Éteint veut dire éteint", "Si l'éclairage est coupé quand le PC démarre, les LED s'éteignent vraiment au lieu de garder leur couleur d'usine.", &[]),
+        ("Tes réglages sont protégés", "Une coupure de courant ou un fichier abîmé ne fait plus perdre tes profils.", &[]),
+        ("À l'aise sur un petit écran", "La fenêtre peut être bien plus petite, et tout y reste accessible.", &[]),
     ]),
     ("0.10.0", &[
         ("Un tour de lumière à l'allumage", "Quand le PC démarre, se réveille ou que tu rallumes l'éclairage, une lumière fait le tour de tes LED puis laisse place à ton profil.", &[]),
@@ -378,7 +381,7 @@ impl App {
             self.mark_seen();
         }
         if let Some(e) = pick {
-            self.add_profile(e.label(), preview::demo(e));
+            self.add_profile(Profile { name: e.label().into(), layers: preview::demo(e), ..Default::default() });
             self.tab = Tab::Layer;
         }
     }

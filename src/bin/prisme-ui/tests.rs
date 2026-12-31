@@ -296,7 +296,7 @@ fn sans_appareil_la_scene_guide_l_utilisateur() {
 
 #[test]
 fn chaque_effet_dans_chaque_onglet_et_chaque_taille() {
-    for size in [vec2(1020.0, 660.0), vec2(1280.0, 820.0), vec2(2560.0, 1440.0)] {
+    for size in [vec2(SMALLEST[0], SMALLEST[1]), vec2(1280.0, 820.0), vec2(2560.0, 1440.0)] {
         let mut h = open_with(size, |_| {});
         for &e in Effect::ALL {
             let a = h.state_mut();
@@ -645,7 +645,7 @@ fn captures() {
         }));
         s.spawn(|| shot("arc", "", std, false, &|a| {
             a.tab = Tab::Layer;
-            a.add_profile("Mon profil", presets()[2].layers.clone());
+            a.add_profile(Profile { name: "Mon profil".into(), layers: presets()[2].layers.clone(), ..Default::default() });
         }));
         for n in 0..=5 {
             s.spawn(move || shot(&format!("visite{n}"), "", std, false, &|a| (a.tab, a.tour) = (Tab::Layer, Some(n))));
@@ -658,6 +658,24 @@ fn captures() {
         s.spawn(|| shot("nouveau-petit", "", vec2(1020.0, 660.0), false, &|a| {
             a.tab = Tab::Layer;
             (a.cfg.seen, a.news) = ("0.8.0".into(), true);
+        }));
+        let small = vec2(SMALLEST[0], SMALLEST[1]);
+        for (n, t) in [("mini-effet", Tab::Layer), ("mini-appareils", Tab::Devices), ("mini-reglages", Tab::Settings)] {
+            s.spawn(move || shot(n, "", small, false, &|a| a.tab = t));
+        }
+        for n in [0, 1, 3, 4, 5] {
+            s.spawn(move || shot(&format!("mini-visite{n}"), "", small, false, &|a| (a.tab, a.tour) = (Tab::Layer, Some(n))));
+        }
+        s.spawn(move || shot("mini-nouveau", "", small, false, &|a| (a.tab, a.cfg.seen, a.news) = (Tab::Layer, "0.8.0".into(), true)));
+        s.spawn(move || shot("mini-galerie", "", small, false, &|a| (a.tab, a.pick) = (Tab::Layer, Some(Pick::Add))));
+        s.spawn(move || shot("mini-lcd", LCD, small, true, &|a| { a.cfg.screens.insert(LCD.into(), layout(0, Back::Gradient)); }));
+        s.spawn(move || shot("mini-signalement", "", small, false, &|a| {
+            a.tab = Tab::Settings;
+            a.make_report();
+        }));
+        s.spawn(move || shot("mini-autres", "", small, false, &|a| {
+            a.tab = Tab::Layer;
+            a.others.propose(["msi", "razer", "corsair"].into_iter().filter_map(by_id).collect(), &Config::default());
         }));
         s.spawn(|| shot("galerie-longue", "", vec2(1280.0, 1700.0), false, &|a| (a.tab, a.pick) = (Tab::Layer, Some(Pick::Add))));
         s.spawn(|| shot("allumage", "", std, false, &|a| {
@@ -822,11 +840,11 @@ fn prise_argb_vide_puis_reglee() {
         a.cfg.zones.insert("orgb:C:0".into(), header(0));
         a.leds = layout::build(&a.cfg);
     });
-    assert!(h.state().cfg.resized().is_empty() && !h.state().leds.iter().any(|l| &*l.zid == "orgb:C:0"));
+    assert!(!h.state().cfg.resized() && !h.state().leds.iter().any(|l| &*l.zid == "orgb:C:0"));
     h.state_mut().cfg.zones.get_mut("orgb:C:0").unwrap().leds = 9999;
     h.state_mut().send();
     h.run_steps(4);
-    assert_eq!(h.state().cfg.resized(), [("orgb:C:0".to_string(), 240)], "borné, puis demandé à OpenRGB");
+    assert_eq!(h.state().cfg.sizes(), [("orgb:C:0".to_string(), 240, true)], "borné, puis demandé à OpenRGB");
     assert_eq!(h.state().leds.iter().filter(|l| &*l.zid == "orgb:C:0").count(), 240);
     check(&h);
 }
@@ -874,13 +892,13 @@ fn tout_est_traduit() {
         let mut all = vec![];
         for e in effects {
             all.extend(view(&|a| {
-                a.add_profile("X1", vec![Layer { signal: Signal::Bass, opacity: 0.5, ..Layer::new(e) }]);
+                a.add_profile(Profile { name: "X1".into(), layers: vec![Layer { signal: Signal::Bass, opacity: 0.5, ..Layer::new(e) }], ..Default::default() });
                 if e == Effect::Script {
                     a.cfg.profiles.last_mut().unwrap().layers[0].script = "sni(x)".into();
                 }
             }));
         }
-        all.extend(view(&|a| a.add_profile("X2", vec![])));
+        all.extend(view(&|a| a.add_profile(Profile { name: "X2".into(), ..Default::default() })));
         all.extend(view(&|a| a.tab = Tab::Devices));
         all.extend(view(&|a| a.tab = Tab::Settings));
         all.extend(view(&|a| {
@@ -1022,7 +1040,7 @@ fn nouveautes_une_seule_fois_par_version() {
     assert!(!Config::default().welcomed && welcome::unseen(&Config::default().seen).next().is_none());
     assert_eq!(welcome::unseen("99.0.0").count(), 0);
     let title = format!("Quoi de neuf dans Prisme {}", welcome::VERSION);
-    let mut h = open_with(vec2(1280.0, 820.0), |a| {
+    let mut h = open_with(vec2(1280.0, 1700.0), |a| {
         (a.cfg.welcomed, a.cfg.seen, a.greeted) = (true, "0.8.0".into(), false);
     });
     h.get_by_label(&title);
@@ -1113,4 +1131,57 @@ fn changer_de_langue_en_direct() {
     h.get_by_label("Braise");
     h.get_by_label("Ajouter un effet");
     check(&h);
+}
+
+/// Ce qu'on copie pour partager doit revenir entier, réglages par appareil compris.
+#[test]
+fn profil_partage_sans_rien_perdre() {
+    let mut p = presets()[0].clone();
+    p.own.insert("kb".into(), Own { alone: true, effect: Some(Layer::new(Effect::Fire)), ..Default::default() });
+    let text = serde_json::to_string_pretty(&p).unwrap();
+    let mut h = open_with(vec2(1280.0, 820.0), |a| a.import = Some(("{}".into(), String::new())));
+    click(&mut h, "Ajouter ce profil");
+    assert!(h.state().import.as_ref().is_some_and(|i| !i.1.is_empty()), "un texte vide n'est pas un profil");
+    h.state_mut().import = Some((text, String::new()));
+    h.run_steps(3);
+    click(&mut h, "Ajouter ce profil");
+    let a = h.state();
+    let got = &a.cfg.profiles[a.cur()];
+    assert!(a.import.is_none() && got.name != p.name);
+    assert_eq!((&got.layers, &got.own), (&p.layers, &p.own));
+}
+/// Un déplacement lent, avec des pauses, s'annule quand même d'un coup.
+#[test]
+fn un_geste_lent_s_annule_d_un_coup() {
+    let mut h = three_layers();
+    let at = |h: &H, e: Effect| h.get_by_label(&format!("Calque {}", e.label())).rect().left_center() + vec2(200.0, 3.0);
+    let (from, to) = (at(&h, Effect::Fire), at(&h, Effect::Solid));
+    h.hover_at(from);
+    h.run_steps(2);
+    h.drag_at(from);
+    h.run_steps(2);
+    for k in 1..=8 {
+        // comme si plusieurs secondes passaient entre deux mouvements
+        h.state_mut().changed_at = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
+        h.hover_at(from + (to - from) * (k as f32 / 8.0));
+        h.run_steps(2);
+    }
+    h.drop_at(to);
+    h.run_steps(20);
+    assert_eq!(layers(&h), [Effect::Fire, Effect::Solid, Effect::Wave]);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(4);
+    assert_eq!(layers(&h), [Effect::Solid, Effect::Wave, Effect::Fire]);
+}
+/// Une virgule se tape comme un point.
+#[test]
+fn nombres_a_virgule() {
+    let h = open_with(vec2(1280.0, 820.0), |_| {});
+    lang::set(Lang::Fr);
+    let i = h.state().cur();
+    h.state().cfg.profiles[i].layers.iter().for_each(|l| assert!(l.speed.is_finite()));
+    assert_eq!(h.ctx.global_style().number_formatter.format(0.25, 0..=2), "0,25");
+    lang::set(Lang::En);
+    assert_eq!(h.ctx.global_style().number_formatter.format(0.25, 0..=2), "0.25");
+    lang::set(Lang::Fr);
 }

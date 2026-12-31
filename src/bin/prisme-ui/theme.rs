@@ -88,6 +88,8 @@ pub fn install(ctx: &Context) {
     ctx.set_theme(Theme::Dark);
     ctx.all_styles_mut(|s| {
         use TextStyle::*;
+        // « 0,25 » en français, « 0.25 » en anglais
+        s.number_formatter = style::NumberFormatter::new(|v, d| prisme::lang::num(emath::format_with_decimals_in_range(v, d)));
         s.text_styles = [(Heading, bold(18.0)), (Body, font(14.0)), (Button, font(14.0)), (Small, font(12.0)), (Monospace, FontId::monospace(13.0))].into();
         s.spacing.item_spacing = vec2(8.0, 8.0);
         s.spacing.button_padding = vec2(12.0, 6.0);

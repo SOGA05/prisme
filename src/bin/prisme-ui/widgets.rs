@@ -154,6 +154,10 @@ pub fn rail<N: emath::Numeric>(ui: &mut Ui, label: &str, v: &mut N, r: std::ops:
     ui.painter().circle_filled(c, 3.0 + h, accent(ui.ctx()).gamma_multiply(k));
     a.changed()
 }
+/// Valeur modifiable au clavier, avec une virgule ou un point.
+fn number<N: emath::Numeric>(v: &mut N) -> DragValue<'_> {
+    DragValue::new(v).custom_parser(|t| t.chars().filter(|c| !c.is_whitespace()).map(|c| match c { ',' => '.', '−' => '-', c => c }).collect::<String>().parse().ok())
+}
 /// Réglette : nom et valeur sur une ligne, rail sur toute la largeur dessous.
 pub fn slider<N: emath::Numeric>(ui: &mut Ui, label: &str, v: &mut N, r: std::ops::RangeInclusive<N>, log: bool, field: impl FnOnce(DragValue<'_>) -> DragValue<'_>) -> bool {
     let (lo, hi) = (r.start().to_f64(), r.end().to_f64());
@@ -165,7 +169,7 @@ pub fn slider<N: emath::Numeric>(ui: &mut Ui, label: &str, v: &mut N, r: std::op
             ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
             ui.spacing_mut().button_padding = vec2(4.0, 3.0);
             ui.spacing_mut().interact_size.x = 24.0;
-            let b = ui.add(field(DragValue::new(v).speed(speed).range(r.clone())));
+            let b = ui.add(field(number(v).speed(speed).range(r.clone())));
             named(&b, accesskit::Role::SpinButton, label);
             b.changed()
         });
@@ -191,7 +195,7 @@ pub fn pace(ui: &mut Ui, v: &mut f32, lo: f32) {
             ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
             ui.spacing_mut().button_padding = vec2(4.0, 3.0);
             ui.spacing_mut().interact_size.x = 24.0;
-            named(&ui.add(DragValue::new(v).speed(0.005).range(lo..=MAX).max_decimals(2)), accesskit::Role::SpinButton, "Vitesse");
+            named(&ui.add(number(v).speed(0.005).range(lo..=MAX).max_decimals(2)), accesskit::Role::SpinButton, "Vitesse");
         });
         let mut t = at(*v);
         let w = ui.available_width();
